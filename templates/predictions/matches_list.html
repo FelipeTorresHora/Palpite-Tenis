@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Partidas - NetMind.AI</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Tailwind Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    animation: {
+                        'fade-in': 'fadeIn 0.3s ease-out',
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0', transform: 'translateY(10px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Django Context Injection (safe) -->
+    {{ django_context|json_script:"django-context" }}
+
+    <script>
+        window.DJANGO_CONTEXT = JSON.parse(
+            document.getElementById("django-context").textContent
+        );
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050505;
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #050505;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        {% verbatim %}
+        const { useState, useMemo } = React;
+
+        // --- ÍCONES SVG ---
+        const Icon = ({ path, className, ...props }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} {...props}>{path}</svg>
+        );
+        const BrainCircuit = (props) => <Icon path={<><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" /><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" /><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" /><path d="M17.599 6.5a3 3 0 0 0 .399-1.375" /><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5" /><path d="M3.477 10.896a4 4 0 0 1 .585-.396" /><path d="M19.938 10.5a4 4 0 0 1 .585.396" /><path d="M6 18a4 4 0 0 1-1.97-3.284" /><path d="M17.97 14.716A4 4 0 0 1 18 18" /></>} {...props} />;
+        const Calendar = (props) => <Icon path={<><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4" /><path d="M8 2v4" /><path d="M3 10h18" /></>} {...props} />;
+        const MapPin = (props) => <Icon path={<><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" /></>} {...props} />;
+        const Trophy = (props) => <Icon path={<><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M4 22h16" /><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" /><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" /><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" /></>} {...props} />;
+        const Activity = (props) => <Icon path={<><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></>} {...props} />;
+        const Filter = (props) => <Icon path={<><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></>} {...props} />;
+        const User = (props) => <Icon path={<><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>} {...props} />;
+        const CheckCircle = (props) => <Icon path={<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></>} {...props} />;
+        const X = (props) => <Icon path={<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>} {...props} />;
+
+        // --- MATCH FILTERS COMPONENT ---
+        const MatchFilters = ({
+            selectedCategory,
+            setSelectedCategory,
+            selectedDate,
+            setSelectedDate,
+            matchCount,
+            userPredictions
+        }) => {
+            const [showDatePicker, setShowDatePicker] = useState(false);
+
+            const categories = [
+                { key: 'all', label: 'Todas', icon: null },
+                { key: 'my_predictions', label: 'Meus Palpites', icon: <User className="w-3.5 h-3.5" /> },
+                { key: 'completed', label: 'Finalizados', icon: <CheckCircle className="w-3.5 h-3.5" /> },
+                { key: 'atp', label: 'ATP', icon: null },
+                { key: 'wta', label: 'WTA', icon: null },
+            ];
+
+            const dateOptions = [
+                { key: 'all', label: 'Todas as Datas' },
+                { key: 'today', label: 'Hoje' },
+                { key: 'tomorrow', label: 'Amanhã' },
+            ];
+
+            const getDateLabel = () => {
+                if (!selectedDate || selectedDate === 'all') return 'Data';
+                if (selectedDate === 'today') return 'Hoje';
+                if (selectedDate === 'tomorrow') return 'Amanhã';
+                return selectedDate;
+            };
+
+            return (
+                <div className="bg-white/5 backdrop-blur-lg border border-white/10 rounded-2xl p-4 mb-8">
+                    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                        {/* Category Pills - Left Side */}
+                        <div className="flex items-center gap-2 overflow-x-auto pb-2 lg:pb-0 scrollbar-hide">
+                            <Filter className="w-4 h-4 text-gray-500 flex-shrink-0 hidden sm:block" />
+                            {categories.map(cat => (
+                                <button
+                                    key={cat.key}
+                                    onClick={() => setSelectedCategory(cat.key)}
+                                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-all duration-200 ${selectedCategory === cat.key
+                                        ? 'bg-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.3)]'
+                                        : 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white border border-white/10'
+                                        }`}
+                                >
+                                    {cat.icon}
+                                    {cat.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Date Filter - Right Side */}
+                        <div className="flex items-center gap-3">
+                            {/* Match count badge */}
+                            <span className="text-sm text-gray-500 hidden sm:block">
+                                {matchCount} partida{matchCount !== 1 ? 's' : ''}
+                            </span>
+
+                            {/* Date Dropdown */}
+                            <div className="relative">
+                                <button
+                                    onClick={() => setShowDatePicker(!showDatePicker)}
+                                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200 ${selectedDate && selectedDate !== 'all'
+                                        ? 'bg-orange-500 text-white'
+                                        : 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white border border-white/10'
+                                        }`}
+                                >
+                                    <Calendar className="w-4 h-4" />
+                                    {getDateLabel()}
+                                </button>
+
+                                {/* Dropdown */}
+                                {showDatePicker && (
+                                    <div className="absolute right-0 top-full mt-2 w-48 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-xl z-50 overflow-hidden">
+                                        {dateOptions.map(opt => (
+                                            <button
+                                                key={opt.key}
+                                                onClick={() => {
+                                                    setSelectedDate(opt.key);
+                                                    setShowDatePicker(false);
+                                                }}
+                                                className={`w-full text-left px-4 py-3 text-sm transition-colors ${selectedDate === opt.key
+                                                    ? 'bg-orange-500/20 text-orange-400'
+                                                    : 'text-gray-400 hover:bg-white/5 hover:text-white'
+                                                    }`}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        ))}
+                                        <div className="border-t border-white/10">
+                                            <input
+                                                type="date"
+                                                onChange={(e) => {
+                                                    if (e.target.value) {
+                                                        setSelectedDate(e.target.value);
+                                                        setShowDatePicker(false);
+                                                    }
+                                                }}
+                                                className="w-full px-4 py-3 bg-transparent text-gray-400 text-sm focus:outline-none cursor-pointer"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Clear filters */}
+                            {(selectedCategory !== 'all' || (selectedDate && selectedDate !== 'all')) && (
+                                <button
+                                    onClick={() => {
+                                        setSelectedCategory('all');
+                                        setSelectedDate('all');
+                                    }}
+                                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-sm text-gray-500 hover:text-white hover:bg-white/5 transition-all"
+                                    title="Limpar filtros"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- SURFACE BADGE COMPONENT ---
+        const SurfaceBadge = ({ surface }) => {
+            const styles = {
+                'H': { bg: 'bg-blue-500/20', text: 'text-blue-400', label: 'Hard' },
+                'C': { bg: 'bg-orange-500/20', text: 'text-orange-400', label: 'Clay' },
+                'G': { bg: 'bg-green-500/20', text: 'text-green-400', label: 'Grass' },
+            };
+            const style = styles[surface] || styles['H'];
+            return (
+                <span className={`${style.bg} ${style.text} px-2 py-0.5 rounded text-xs font-medium`}>
+                    {style.label}
+                </span>
+            );
+        };
+
+        // --- STATUS BADGE COMPONENT ---
+        const StatusBadge = ({ status }) => {
+            const styles = {
+                'SCH': { bg: 'bg-cyan-500/20', text: 'text-cyan-400', label: 'Agendada' },
+                'COM': { bg: 'bg-green-500/20', text: 'text-green-400', label: 'Finalizada' },
+                'INP': { bg: 'bg-yellow-500/20', text: 'text-yellow-400', label: 'Em Andamento' },
+                'CAN': { bg: 'bg-gray-500/20', text: 'text-gray-400', label: 'Cancelada' },
+            };
+            const style = styles[status] || styles['CAN'];
+            return (
+                <span className={`${style.bg} ${style.text} px-2 py-0.5 rounded text-xs font-medium`}>
+                    {style.label}
+                </span>
+            );
+        };
+
+        // --- MATCH CARD COMPONENT ---
+        const MatchCard = ({ match, userPredictions }) => {
+            const isScheduled = match.status === 'SCH';
+            const isCompleted = match.status === 'COM';
+            const isAuthenticated = window.DJANGO_CONTEXT.isAuthenticated;
+
+            // Verificar se já existe um palpite para esta partida
+            const existingPrediction = userPredictions?.[match.id] || null;
+
+            // Estado local para seleção do vencedor
+            const [selectedWinner, setSelectedWinner] = useState(existingPrediction);
+            const [isSubmitting, setIsSubmitting] = useState(false);
+            const [submitted, setSubmitted] = useState(existingPrediction !== null);
+
+            // Handler para seleção de jogador
+            const handleSelectWinner = async (playerId) => {
+                if (!isAuthenticated || !isScheduled || isSubmitting) return;
+
+                // Toggle: se clicar no mesmo, não faz nada (palpites são persistentes)
+                if (selectedWinner === playerId) {
+                    return;
+                }
+
+                setSelectedWinner(playerId);
+                setIsSubmitting(true);
+
+                try {
+                    const response = await fetch(window.DJANGO_CONTEXT.apiPredictUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': window.DJANGO_CONTEXT.csrfToken,
+                        },
+                        body: JSON.stringify({
+                            match_id: match.id,
+                            winner_id: playerId
+                        })
+                    });
+
+                    const data = await response.json();
+
+                    if (data.success) {
+                        setSubmitted(true);
+                    } else {
+                        console.error('Erro ao salvar palpite:', data.error);
+                        // Reverter seleção em caso de erro
+                        setSelectedWinner(existingPrediction);
+                    }
+                } catch (error) {
+                    console.error('Erro ao enviar palpite:', error);
+                    setSelectedWinner(existingPrediction);
+                } finally {
+                    setIsSubmitting(false);
+                }
+            };
+
+            // Gerar odds fake para demonstração
+            const getOdds = (playerId) => {
+                const seed = playerId % 100;
+                return (1.4 + (seed % 15) / 10).toFixed(2);
+            };
+
+            const player1Odds = getOdds(match.player_1_id);
+            const player2Odds = getOdds(match.player_2_id);
+
+            return (
+                <div className={`bg-[#0F0F0F] border rounded-xl p-5 transition-all group animate-fade-in ${submitted ? 'border-orange-500/50' : 'border-gray-800 hover:border-gray-700'
+                    }`}>
+                    {/* Header: Date & Surface */}
+                    <div className="flex justify-between items-center mb-4">
+                        <div className="flex items-center gap-2 text-gray-500 text-sm">
+                            <Calendar className="w-4 h-4" />
+                            <span>{match.scheduled_date}</span>
+                        </div>
+                        <SurfaceBadge surface={match.surface} />
+                    </div>
+
+                    {/* Players - Layout original */}
+                    <div className="mb-4">
+                        <div className="flex items-center justify-center gap-4">
+                            <div className={`text-center flex-1 ${match.winner_id === match.player_1_id ? 'text-green-400' : ''}`}>
+                                <div className="font-bold text-lg">{match.player_1_name}</div>
+                            </div>
+                            <div className="text-gray-600 font-mono text-sm">VS</div>
+                            <div className={`text-center flex-1 ${match.winner_id === match.player_2_id ? 'text-green-400' : ''}`}>
+                                <div className="font-bold text-lg">{match.player_2_name}</div>
+                            </div>
+                        </div>
+                        {match.score && (
+                            <div className="text-center mt-2 text-green-400 font-mono text-sm">
+                                {match.score}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Tournament */}
+                    {(() => {
+                        // Parse tournament name: "ITF MEN - DOUBLES: M15 Agadir (Morocco)"
+                        // Line 1: "ITF MEN DOUBLES M15" (remove : - , and location)
+                        // Line 2: "Agadir (Morocco)" (location only)
+                        const fullName = match.tournament_name.replace(/, (clay|hard|grass|carpet|indoor)$/i, '');
+
+                        // Extract location (city + country in parentheses)
+                        // Pattern: city name (can include letters, numbers, spaces) + (country)
+                        const locationMatch = fullName.match(/([A-Z][a-zA-Z0-9\s]+)\s*\(([^)]+)\)\s*$/);
+                        let tournamentName = fullName;
+                        let location = '';
+
+                        if (locationMatch) {
+                            location = `${locationMatch[1].trim()} (${locationMatch[2]})`;
+                            // Remove location from tournament name
+                            tournamentName = fullName.replace(locationMatch[0], '').trim();
+                        }
+
+                        // Clean tournament name: remove : - , and extra spaces
+                        tournamentName = tournamentName
+                            .replace(/[\:\-\,]/g, ' ')
+                            .replace(/\s+/g, ' ')
+                            .trim();
+
+                        return (
+                            <div className="mb-4 pb-4 border-b border-gray-800 space-y-1">
+                                <div className="flex items-center gap-2 text-gray-400 text-sm">
+                                    <Trophy className="w-4 h-4 text-orange-500 flex-shrink-0" />
+                                    <span className="truncate">{tournamentName}</span>
+                                </div>
+                                {location && (
+                                    <div className="flex items-center gap-2 text-gray-400 text-sm">
+                                        <MapPin className="w-4 h-4 text-orange-500 flex-shrink-0" />
+                                        <span>{location}</span>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
+
+                    {/* Betting Buttons - 1 / 2 */}
+                    {isScheduled ? (
+                        <div className="space-y-3">
+                            {isAuthenticated ? (
+                                <>
+                                    <div className="grid grid-cols-2 gap-3">
+                                        {/* Button 1 */}
+                                        <button
+                                            onClick={() => handleSelectWinner(match.player_1_id)}
+                                            disabled={isSubmitting}
+                                            className={`flex items-center justify-center gap-3 py-3 px-4 rounded-xl border transition-all duration-200 ${selectedWinner === match.player_1_id
+                                                ? 'bg-orange-500 border-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.4)]'
+                                                : 'bg-white/5 border-white/10 text-white hover:bg-white/10 hover:border-white/20'
+                                                }`}
+                                        >
+                                            <span className="font-bold text-lg">1</span>
+                                            <span className={`text-sm font-mono ${selectedWinner === match.player_1_id ? 'text-orange-100' : 'text-orange-500'
+                                                }`}>
+                                                {player1Odds}
+                                            </span>
+                                        </button>
+
+                                        {/* Button 2 */}
+                                        <button
+                                            onClick={() => handleSelectWinner(match.player_2_id)}
+                                            disabled={isSubmitting}
+                                            className={`flex items-center justify-center gap-3 py-3 px-4 rounded-xl border transition-all duration-200 ${selectedWinner === match.player_2_id
+                                                ? 'bg-orange-500 border-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.4)]'
+                                                : 'bg-white/5 border-white/10 text-white hover:bg-white/10 hover:border-white/20'
+                                                }`}
+                                        >
+                                            <span className="font-bold text-lg">2</span>
+                                            <span className={`text-sm font-mono ${selectedWinner === match.player_2_id ? 'text-orange-100' : 'text-orange-500'
+                                                }`}>
+                                                {player2Odds}
+                                            </span>
+                                        </button>
+                                    </div>
+
+                                    {/* Confirmation feedback */}
+                                    {submitted && selectedWinner && (
+                                        <div className="flex items-center justify-center gap-2 text-xs text-green-400 animate-fade-in">
+                                            <span>✓</span>
+                                            <span>Palpite registrado!</span>
+                                        </div>
+                                    )}
+                                </>
+                            ) : (
+                                <a
+                                    href={window.DJANGO_CONTEXT.homeUrl}
+                                    className="block w-full bg-gray-800 hover:bg-gray-700 text-gray-300 text-center py-3 rounded-lg font-medium transition-all"
+                                >
+                                    Login para Palpitar
+                                </a>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="text-center text-gray-600 py-2 text-sm">
+                            Partida encerrada
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+
+        // --- PAGINATION COMPONENT ---
+        const ChevronLeft = (props) => <Icon path={<><path d="m15 18-6-6 6-6" /></>} {...props} />;
+        const ChevronRight = (props) => <Icon path={<><path d="m9 18 6-6-6-6" /></>} {...props} />;
+
+        const Pagination = ({ pagination, currentFilter }) => {
+            if (pagination.totalPages <= 1) return null;
+
+            const buildUrl = (page) => {
+                const params = new URLSearchParams();
+                params.set('status', currentFilter);
+                params.set('page', page);
+                return `?${params.toString()}`;
+            };
+
+            // Gerar números de página para exibir
+            const getPageNumbers = () => {
+                const pages = [];
+                const current = pagination.currentPage;
+                const total = pagination.totalPages;
+
+                // Sempre mostrar primeira página
+                pages.push(1);
+
+                // Adicionar elipses se necessário
+                if (current > 3) pages.push('...');
+
+                // Páginas ao redor da atual
+                for (let i = Math.max(2, current - 1); i <= Math.min(total - 1, current + 1); i++) {
+                    if (!pages.includes(i)) pages.push(i);
+                }
+
+                // Adicionar elipses se necessário
+                if (current < total - 2) pages.push('...');
+
+                // Sempre mostrar última página
+                if (total > 1 && !pages.includes(total)) pages.push(total);
+
+                return pages;
+            };
+
+            return (
+                <div className="flex items-center justify-center gap-2 mt-10">
+                    {/* Botão Anterior */}
+                    {pagination.hasPrevious ? (
+                        <a
+                            href={buildUrl(pagination.currentPage - 1)}
+                            className="flex items-center gap-1 px-4 py-2 rounded-lg bg-gray-900 border border-gray-800 text-gray-400 hover:text-white hover:border-gray-700 transition-all"
+                        >
+                            <ChevronLeft className="w-4 h-4" />
+                            Anterior
+                        </a>
+                    ) : (
+                        <span className="flex items-center gap-1 px-4 py-2 rounded-lg bg-gray-900/50 border border-gray-800/50 text-gray-600 cursor-not-allowed">
+                            <ChevronLeft className="w-4 h-4" />
+                            Anterior
+                        </span>
+                    )}
+
+                    {/* Números de Página */}
+                    <div className="flex items-center gap-1">
+                        {getPageNumbers().map((page, idx) => (
+                            page === '...' ? (
+                                <span key={`ellipsis-${idx}`} className="px-3 py-2 text-gray-600">...</span>
+                            ) : (
+                                <a
+                                    key={page}
+                                    href={buildUrl(page)}
+                                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${page === pagination.currentPage
+                                        ? 'bg-orange-600 text-white shadow-[0_0_15px_rgba(234,88,12,0.3)]'
+                                        : 'bg-gray-900 text-gray-400 hover:text-white hover:bg-gray-800 border border-gray-800'
+                                        }`}
+                                >
+                                    {page}
+                                </a>
+                            )
+                        ))}
+                    </div>
+
+                    {/* Botão Próximo */}
+                    {pagination.hasNext ? (
+                        <a
+                            href={buildUrl(pagination.currentPage + 1)}
+                            className="flex items-center gap-1 px-4 py-2 rounded-lg bg-gray-900 border border-gray-800 text-gray-400 hover:text-white hover:border-gray-700 transition-all"
+                        >
+                            Próximo
+                            <ChevronRight className="w-4 h-4" />
+                        </a>
+                    ) : (
+                        <span className="flex items-center gap-1 px-4 py-2 rounded-lg bg-gray-900/50 border border-gray-800/50 text-gray-600 cursor-not-allowed">
+                            Próximo
+                            <ChevronRight className="w-4 h-4" />
+                        </span>
+                    )}
+                </div>
+            );
+        };
+
+        // --- MAIN APP ---
+        const MatchesApp = () => {
+            const allMatches = window.DJANGO_CONTEXT.matches || [];
+            const pagination = window.DJANGO_CONTEXT.pagination || { currentPage: 1, totalPages: 1 };
+            const userPredictions = window.DJANGO_CONTEXT.userPredictions || {};
+
+            // Filter states
+            const [selectedCategory, setSelectedCategory] = useState('all');
+            const [selectedDate, setSelectedDate] = useState('all');
+
+            // Helper: parse date from match string "DD/MM/YYYY HH:MM"
+            const parseMatchDate = (dateStr) => {
+                if (!dateStr) return null;
+                const [datePart] = dateStr.split(' ');
+                const [day, month, year] = datePart.split('/');
+                return new Date(year, month - 1, day);
+            };
+
+            // Helper: get today and tomorrow dates
+            const getToday = () => {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                return d;
+            };
+
+            const getTomorrow = () => {
+                const d = getToday();
+                d.setDate(d.getDate() + 1);
+                return d;
+            };
+
+            // Filter matches based on selected category and date
+            const filteredMatches = useMemo(() => {
+                return allMatches.filter(match => {
+                    // Category filter
+                    let categoryMatch = true;
+
+                    switch (selectedCategory) {
+                        case 'my_predictions':
+                            categoryMatch = userPredictions[match.id] !== undefined;
+                            break;
+                        case 'completed':
+                            categoryMatch = match.status === 'COM';
+                            break;
+                        case 'atp':
+                            // Check if tournament name contains ATP indicators
+                            categoryMatch = match.tournament_name?.toLowerCase().includes('atp') ||
+                                match.tournament_name?.toLowerCase().includes("men") ||
+                                !match.tournament_name?.toLowerCase().includes('wta');
+                            break;
+                        case 'wta':
+                            // Check if tournament name contains WTA indicators
+                            categoryMatch = match.tournament_name?.toLowerCase().includes('wta') ||
+                                match.tournament_name?.toLowerCase().includes("women");
+                            break;
+                        case 'all':
+                        default:
+                            categoryMatch = true;
+                    }
+
+                    // Date filter
+                    let dateMatch = true;
+
+                    if (selectedDate && selectedDate !== 'all') {
+                        const matchDate = parseMatchDate(match.scheduled_date);
+
+                        if (matchDate) {
+                            matchDate.setHours(0, 0, 0, 0);
+
+                            if (selectedDate === 'today') {
+                                dateMatch = matchDate.getTime() === getToday().getTime();
+                            } else if (selectedDate === 'tomorrow') {
+                                dateMatch = matchDate.getTime() === getTomorrow().getTime();
+                            } else {
+                                // Specific date (YYYY-MM-DD format)
+                                const [year, month, day] = selectedDate.split('-');
+                                const targetDate = new Date(year, month - 1, day);
+                                dateMatch = matchDate.getTime() === targetDate.getTime();
+                            }
+                        }
+                    }
+
+                    return categoryMatch && dateMatch;
+                });
+            }, [allMatches, selectedCategory, selectedDate, userPredictions]);
+
+            return (
+                <div className="min-h-screen bg-[#050505] text-white font-sans">
+
+                    {/* Background */}
+                    <div className="fixed inset-0 z-0 pointer-events-none">
+                        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-orange-600/5 rounded-full blur-[120px]" />
+                        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-blue-600/5 rounded-full blur-[120px]" />
+                    </div>
+
+                    {/* Navbar */}
+                    <nav className="relative z-50 flex items-center justify-between px-6 py-5 max-w-7xl mx-auto">
+                        <a href={window.DJANGO_CONTEXT.homeUrl} className="flex items-center gap-2">
+                            <BrainCircuit className="text-orange-500 w-6 h-6" />
+                            <span className="font-bold text-xl tracking-tight">NetMind.AI</span>
+                        </a>
+
+                        <div className="flex items-center gap-6 text-sm font-medium text-gray-400">
+                            <a href={window.DJANGO_CONTEXT.homeUrl} className="hover:text-white transition-colors flex items-center gap-2">
+                                <Activity className="w-4 h-4" />
+                                Estatísticas
+                            </a>
+                            <a href={window.DJANGO_CONTEXT.matchesUrl} className="text-white flex items-center gap-2">
+                                <Trophy className="w-4 h-4 text-orange-500" />
+                                Partidas
+                            </a>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                            {window.DJANGO_CONTEXT.isAuthenticated ? (
+                                <>
+                                    <span className="text-sm text-gray-400">Olá, {window.DJANGO_CONTEXT.username}</span>
+                                    <form action={window.DJANGO_CONTEXT.logoutUrl} method="post" className="inline">
+                                        <input type="hidden" name="csrfmiddlewaretoken" value={window.DJANGO_CONTEXT.csrfToken} />
+                                        <button type="submit" className="text-sm text-gray-500 hover:text-white transition-colors bg-transparent border-none cursor-pointer p-0">
+                                            Sair
+                                        </button>
+                                    </form>
+                                </>
+                            ) : (
+                                <a href={window.DJANGO_CONTEXT.homeUrl} className="bg-orange-600 hover:bg-orange-500 text-white px-5 py-2 rounded-md text-sm font-semibold transition-all">
+                                    Entrar
+                                </a>
+                            )}
+                        </div>
+                    </nav>
+
+                    {/* Main Content */}
+                    <main className="relative z-10 max-w-7xl mx-auto px-6 py-8">
+                        {/* Header */}
+                        <div className="mb-6">
+                            <h1 className="text-3xl font-bold mb-2">Partidas</h1>
+                            <p className="text-gray-400">
+                                Escolha uma partida e faça seu palpite para competir com a IA.
+                            </p>
+                        </div>
+
+                        {/* Filters */}
+                        <MatchFilters
+                            selectedCategory={selectedCategory}
+                            setSelectedCategory={setSelectedCategory}
+                            selectedDate={selectedDate}
+                            setSelectedDate={setSelectedDate}
+                            matchCount={filteredMatches.length}
+                            userPredictions={userPredictions}
+                        />
+
+                        {/* Match Grid */}
+                        {filteredMatches.length > 0 ? (
+                            <>
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                    {filteredMatches.map(match => (
+                                        <MatchCard key={match.id} match={match} userPredictions={userPredictions} />
+                                    ))}
+                                </div>
+
+                                {/* Pagination - only show if no client-side filters applied */}
+                                {selectedCategory === 'all' && selectedDate === 'all' && (
+                                    <Pagination pagination={pagination} currentFilter="all" />
+                                )}
+                            </>
+                        ) : (
+                            <div className="text-center py-20">
+                                <div className="text-6xl mb-4">😕</div>
+                                <h3 className="text-xl font-bold mb-2">Nenhuma partida encontrada</h3>
+                                <p className="text-gray-500">Não há partidas com os filtros selecionados.</p>
+                                {(selectedCategory !== 'all' || selectedDate !== 'all') && (
+                                    <button
+                                        onClick={() => {
+                                            setSelectedCategory('all');
+                                            setSelectedDate('all');
+                                        }}
+                                        className="mt-4 px-4 py-2 bg-orange-600 hover:bg-orange-500 rounded-lg text-sm font-medium transition-all"
+                                    >
+                                        Limpar Filtros
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Footer */}
+                    <footer className="relative z-10 py-8 border-t border-gray-900 text-center text-gray-600 text-sm mt-12">
+                        <p>&copy; 2024 NetMind AI. Data provided for entertainment purposes only.</p>
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<MatchesApp />);
+        {% endverbatim %}
+    </script>
+</body>
+
+</html>
