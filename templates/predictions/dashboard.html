@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Estatísticas - NetMind.AI</title>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Tailwind Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    animation: {
+                        'fade-in': 'fadeIn 0.4s ease-out',
+                        'slide-up': 'slideUp 0.5s ease-out',
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0', transform: 'translateY(10px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        },
+                        slideUp: {
+                            '0%': { opacity: '0', transform: 'translateY(20px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Django Context Injection -->
+    {{ django_context|json_script:"django-context" }}
+
+    <script>
+        window.DJANGO_CONTEXT = JSON.parse(
+            document.getElementById("django-context").textContent
+        );
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #0a0a0a;
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #0a0a0a;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+
+        /* Glassmorphism base */
+        .glass {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        /* Custom input styling */
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        input[type="number"] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        {% verbatim %}
+        const { useState, useEffect, useRef, useMemo } = React;
+
+        // ============================================================
+        // MOCK DATA - Dados simulados de predições
+        // ============================================================
+        const generateMockPredictions = () => {
+            const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+            const players = [
+                'C. Alcaraz', 'J. Sinner', 'N. Djokovic', 'D. Medvedev', 'A. Zverev',
+                'S. Tsitsipas', 'H. Rune', 'A. Rublev', 'T. Fritz', 'C. Ruud'
+            ];
+
+            const predictions = [];
+            let id = 1;
+
+            // Gerar 120 predições ao longo do ano (10 por mês)
+            for (let monthIndex = 0; monthIndex < 12; monthIndex++) {
+                const gamesThisMonth = 8 + Math.floor(Math.random() * 5); // 8-12 jogos por mês
+
+                for (let g = 0; g < gamesThisMonth; g++) {
+                    const p1 = players[Math.floor(Math.random() * players.length)];
+                    let p2 = players[Math.floor(Math.random() * players.length)];
+                    while (p2 === p1) p2 = players[Math.floor(Math.random() * players.length)];
+
+                    // IA tem ~68% de assertividade, Usuário ~55%
+                    const aiWin = Math.random() < 0.68;
+                    const userWin = Math.random() < 0.55;
+
+                    // Odds entre 1.40 e 2.80
+                    const odds = parseFloat((1.4 + Math.random() * 1.4).toFixed(2));
+
+                    predictions.push({
+                        id: id++,
+                        month: months[monthIndex],
+                        monthIndex,
+                        match: `${p1} vs ${p2}`,
+                        userResult: userWin ? 'win' : 'loss',
+                        aiResult: aiWin ? 'win' : 'loss',
+                        odds
+                    });
+                }
+            }
+
+            return predictions;
+        };
+
+        const mockPredictions = generateMockPredictions();
+
+        // ============================================================
+        // SVG ICONS
+        // ============================================================
+        const Icon = ({ path, className, ...props }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} {...props}>{path}</svg>
+        );
+
+        const BrainCircuit = (props) => <Icon path={<><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" /><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" /><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" /><path d="M17.599 6.5a3 3 0 0 0 .399-1.375" /><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5" /><path d="M3.477 10.896a4 4 0 0 1 .585-.396" /><path d="M19.938 10.5a4 4 0 0 1 .585.396" /><path d="M6 18a4 4 0 0 1-1.97-3.284" /><path d="M17.97 14.716A4 4 0 0 1 18 18" /></>} {...props} />;
+        const Trophy = (props) => <Icon path={<><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M4 22h16" /><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" /><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" /><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" /></>} {...props} />;
+        const Activity = (props) => <Icon path={<><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></>} {...props} />;
+        const Target = (props) => <Icon path={<><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></>} {...props} />;
+        const TrendingUp = (props) => <Icon path={<><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></>} {...props} />;
+        const TrendingDown = (props) => <Icon path={<><polyline points="22 17 13.5 8.5 8.5 13.5 2 7" /><polyline points="16 17 22 17 22 11" /></>} {...props} />;
+        const Zap = (props) => <Icon path={<><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></>} {...props} />;
+        const DollarSign = (props) => <Icon path={<><line x1="12" x2="12" y1="2" y2="22" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>} {...props} />;
+        const Percent = (props) => <Icon path={<><line x1="19" x2="5" y1="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></>} {...props} />;
+        const BarChart3 = (props) => <Icon path={<><path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></>} {...props} />;
+
+        // ============================================================
+        // TOGGLE SWITCH COMPONENT
+        // ============================================================
+        const ToggleSwitch = ({ options, value, onChange }) => (
+            <div className="inline-flex rounded-xl bg-white/5 border border-white/10 p-1">
+                {options.map((option) => (
+                    <button
+                        key={option.value}
+                        onClick={() => onChange(option.value)}
+                        className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-300 flex items-center gap-2 ${value === option.value
+                            ? 'bg-orange-600 text-white shadow-lg shadow-orange-600/30'
+                            : 'text-gray-400 hover:text-white hover:bg-white/5'
+                            }`}
+                    >
+                        {option.icon}
+                        {option.label}
+                    </button>
+                ))}
+            </div>
+        );
+
+        // ============================================================
+        // KPI CARD COMPONENT (Glassmorphism)
+        // ============================================================
+        const GlassKPICard = ({ icon: IconComp, title, value, subtitle, trend, trendValue, accent = false }) => (
+            <div className={`relative overflow-hidden p-6 rounded-2xl glass animate-slide-up ${accent ? 'border-orange-500/30' : ''
+                }`}>
+                {/* Gradient accent glow */}
+                {accent && (
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-orange-500/20 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
+                )}
+
+                <div className="relative flex items-start justify-between">
+                    <div>
+                        <div className="text-sm text-gray-500 mb-2 flex items-center gap-2">
+                            <IconComp className={`w-4 h-4 ${accent ? 'text-orange-500' : 'text-gray-500'}`} />
+                            {title}
+                        </div>
+                        <div className={`text-3xl font-bold mb-1 ${accent ? 'text-orange-500' : 'text-white'}`}>
+                            {value}
+                        </div>
+                        {subtitle && (
+                            <div className="text-sm text-gray-500">{subtitle}</div>
+                        )}
+                    </div>
+
+                    {trend && (
+                        <div className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium ${trend === 'up'
+                            ? 'bg-green-500/20 text-green-400'
+                            : 'bg-red-500/20 text-red-400'
+                            }`}>
+                            {trend === 'up' ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                            {trendValue}
+                        </div>
+                    )}
+                </div>
+            </div>
+        );
+
+        // ============================================================
+        // INTERACTIVE LINE CHART COMPONENT
+        // ============================================================
+        const InteractiveLineChart = ({ mode, stakeValue, predictions }) => {
+            const canvasRef = useRef(null);
+            const chartRef = useRef(null);
+
+            // Calcular dados do gráfico com useMemo para reatividade
+            const chartData = useMemo(() => {
+                const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+                const userDataByMonth = months.map((month, idx) => {
+                    const monthPreds = predictions.filter(p => p.monthIndex === idx);
+                    if (monthPreds.length === 0) return null;
+
+                    if (mode === 'accuracy') {
+                        const wins = monthPreds.filter(p => p.userResult === 'win').length;
+                        return ((wins / monthPreds.length) * 100).toFixed(1);
+                    } else {
+                        // Modo lucro
+                        return monthPreds.reduce((acc, p) => {
+                            if (p.userResult === 'win') {
+                                return acc + (p.odds - 1) * stakeValue;
+                            } else {
+                                return acc - stakeValue;
+                            }
+                        }, 0).toFixed(2);
+                    }
+                });
+
+                const aiDataByMonth = months.map((month, idx) => {
+                    const monthPreds = predictions.filter(p => p.monthIndex === idx);
+                    if (monthPreds.length === 0) return null;
+
+                    if (mode === 'accuracy') {
+                        const wins = monthPreds.filter(p => p.aiResult === 'win').length;
+                        return ((wins / monthPreds.length) * 100).toFixed(1);
+                    } else {
+                        // Modo lucro
+                        return monthPreds.reduce((acc, p) => {
+                            if (p.aiResult === 'win') {
+                                return acc + (p.odds - 1) * stakeValue;
+                            } else {
+                                return acc - stakeValue;
+                            }
+                        }, 0).toFixed(2);
+                    }
+                });
+
+                return { months, userData: userDataByMonth, aiData: aiDataByMonth };
+            }, [mode, stakeValue, predictions]);
+
+            useEffect(() => {
+                if (!canvasRef.current) return;
+
+                if (chartRef.current) {
+                    chartRef.current.destroy();
+                }
+
+                const ctx = canvasRef.current.getContext('2d');
+
+                // Gradientes
+                const orangeGradient = ctx.createLinearGradient(0, 0, 0, 300);
+                orangeGradient.addColorStop(0, 'rgba(249, 115, 22, 0.3)');
+                orangeGradient.addColorStop(1, 'rgba(249, 115, 22, 0)');
+
+                const blueGradient = ctx.createLinearGradient(0, 0, 0, 300);
+                blueGradient.addColorStop(0, 'rgba(59, 130, 246, 0.2)');
+                blueGradient.addColorStop(1, 'rgba(59, 130, 246, 0)');
+
+                chartRef.current = new Chart(canvasRef.current, {
+                    type: 'line',
+                    data: {
+                        labels: chartData.months,
+                        datasets: [
+                            {
+                                label: 'NetMind AI',
+                                data: chartData.aiData,
+                                borderColor: '#F97316',
+                                backgroundColor: orangeGradient,
+                                fill: true,
+                                tension: 0.4,
+                                pointRadius: 5,
+                                pointHoverRadius: 8,
+                                pointBackgroundColor: '#F97316',
+                                pointBorderColor: '#0a0a0a',
+                                pointBorderWidth: 2,
+                                borderWidth: 3,
+                            },
+                            {
+                                label: 'Você',
+                                data: chartData.userData,
+                                borderColor: '#3B82F6',
+                                backgroundColor: blueGradient,
+                                fill: true,
+                                tension: 0.4,
+                                pointRadius: 5,
+                                pointHoverRadius: 8,
+                                pointBackgroundColor: '#3B82F6',
+                                pointBorderColor: '#0a0a0a',
+                                pointBorderWidth: 2,
+                                borderWidth: 3,
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: {
+                            duration: 750,
+                            easing: 'easeInOutQuart'
+                        },
+                        interaction: {
+                            intersect: false,
+                            mode: 'index'
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'top',
+                                align: 'end',
+                                labels: {
+                                    font: { size: 12, family: 'Inter' },
+                                    color: '#9CA3AF',
+                                    usePointStyle: true,
+                                    pointStyle: 'circle',
+                                    padding: 20,
+                                }
+                            },
+                            tooltip: {
+                                backgroundColor: 'rgba(15, 15, 15, 0.95)',
+                                titleColor: '#fff',
+                                bodyColor: '#9CA3AF',
+                                borderColor: 'rgba(255,255,255,0.1)',
+                                borderWidth: 1,
+                                cornerRadius: 12,
+                                padding: 16,
+                                displayColors: true,
+                                callbacks: {
+                                    label: (ctx) => {
+                                        const suffix = mode === 'accuracy' ? '%' : ' R$';
+                                        return `${ctx.dataset.label}: ${ctx.parsed.y}${suffix}`;
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: mode === 'accuracy',
+                                ticks: {
+                                    color: '#6B7280',
+                                    font: { family: 'Inter' },
+                                    callback: (value) => mode === 'accuracy' ? `${value}%` : `R$ ${value}`
+                                },
+                                grid: {
+                                    color: 'rgba(255,255,255,0.05)',
+                                    drawBorder: false
+                                },
+                                border: { display: false }
+                            },
+                            x: {
+                                ticks: {
+                                    color: '#6B7280',
+                                    font: { family: 'Inter' }
+                                },
+                                grid: { display: false },
+                                border: { display: false }
+                            }
+                        }
+                    }
+                });
+
+                return () => {
+                    if (chartRef.current) {
+                        chartRef.current.destroy();
+                    }
+                };
+            }, [chartData, mode]);
+
+            return <canvas ref={canvasRef}></canvas>;
+        };
+
+        // ============================================================
+        // STAKE INPUT COMPONENT
+        // ============================================================
+        const StakeInput = ({ value, onChange }) => (
+            <div className="glass rounded-2xl p-6 animate-slide-up">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div>
+                        <h4 className="text-lg font-semibold text-white mb-1 flex items-center gap-2">
+                            <DollarSign className="w-5 h-5 text-orange-500" />
+                            Simulação Financeira
+                        </h4>
+                        <p className="text-sm text-gray-500">
+                            Defina o valor fixo por aposta para calcular lucro/prejuízo
+                        </p>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                        <span className="text-gray-400 text-sm">Stake:</span>
+                        <div className="relative">
+                            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 font-medium">R$</span>
+                            <input
+                                type="number"
+                                value={value}
+                                onChange={(e) => onChange(Math.max(1, parseFloat(e.target.value) || 0))}
+                                min="1"
+                                step="10"
+                                className="w-32 pl-10 pr-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white font-medium text-right focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all"
+                            />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
+
+        // ============================================================
+        // MAIN APP COMPONENT
+        // ============================================================
+        const StatisticsDashboard = () => {
+            const [viewMode, setViewMode] = useState('accuracy'); // 'accuracy' | 'profit'
+            const [stakeValue, setStakeValue] = useState(100);
+
+            const predictions = mockPredictions;
+
+            // Cálculos globais com useMemo
+            const globalStats = useMemo(() => {
+                const totalGames = predictions.length;
+
+                // Assertividade
+                const userWins = predictions.filter(p => p.userResult === 'win').length;
+                const aiWins = predictions.filter(p => p.aiResult === 'win').length;
+                const userAccuracy = ((userWins / totalGames) * 100).toFixed(1);
+                const aiAccuracy = ((aiWins / totalGames) * 100).toFixed(1);
+
+                // Financeiro
+                const userProfit = predictions.reduce((acc, p) => {
+                    if (p.userResult === 'win') {
+                        return acc + (p.odds - 1) * stakeValue;
+                    }
+                    return acc - stakeValue;
+                }, 0);
+
+                const aiProfit = predictions.reduce((acc, p) => {
+                    if (p.aiResult === 'win') {
+                        return acc + (p.odds - 1) * stakeValue;
+                    }
+                    return acc - stakeValue;
+                }, 0);
+
+                const totalInvested = totalGames * stakeValue;
+                const userROI = ((userProfit / totalInvested) * 100).toFixed(1);
+                const aiROI = ((aiProfit / totalInvested) * 100).toFixed(1);
+
+                return {
+                    totalGames,
+                    userWins,
+                    aiWins,
+                    userAccuracy,
+                    aiAccuracy,
+                    userProfit: userProfit.toFixed(2),
+                    aiProfit: aiProfit.toFixed(2),
+                    userROI,
+                    aiROI
+                };
+            }, [predictions, stakeValue]);
+
+            const toggleOptions = [
+                { value: 'accuracy', label: 'Assertividade', icon: <Percent className="w-4 h-4" /> },
+                { value: 'profit', label: 'Lucro', icon: <DollarSign className="w-4 h-4" /> }
+            ];
+
+            return (
+                <div className="min-h-screen bg-[#0a0a0a] text-white font-sans">
+
+                    {/* Background Effects */}
+                    <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+                        <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-orange-600/10 rounded-full blur-[150px]" />
+                        <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-blue-600/5 rounded-full blur-[150px]" />
+                        {/* Grid pattern */}
+                        <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808008_1px,transparent_1px),linear-gradient(to_bottom,#80808008_1px,transparent_1px)] bg-[size:32px_32px]"></div>
+                    </div>
+
+                    {/* Navbar */}
+                    <nav className="relative z-50 flex items-center justify-between px-6 py-5 max-w-7xl mx-auto">
+                        <a href={window.DJANGO_CONTEXT?.homeUrl || '#'} className="flex items-center gap-2">
+                            <BrainCircuit className="text-orange-500 w-6 h-6" />
+                            <span className="font-bold text-xl tracking-tight">NetMind.AI</span>
+                        </a>
+
+                        <div className="flex items-center gap-6 text-sm font-medium text-gray-400">
+                            <a href={window.DJANGO_CONTEXT?.homeUrl || '#'} className="text-white flex items-center gap-2">
+                                <Activity className="w-4 h-4 text-orange-500" />
+                                Estatísticas
+                            </a>
+                            <a href={window.DJANGO_CONTEXT?.matchesUrl || '#'} className="hover:text-white transition-colors flex items-center gap-2">
+                                <Trophy className="w-4 h-4" />
+                                Partidas
+                            </a>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                            {window.DJANGO_CONTEXT?.isAuthenticated ? (
+                                <>
+                                    <span className="text-sm text-gray-400">Olá, {window.DJANGO_CONTEXT.username}</span>
+                                    <form action={window.DJANGO_CONTEXT.logoutUrl} method="post" className="inline">
+                                        <input type="hidden" name="csrfmiddlewaretoken" value={window.DJANGO_CONTEXT.csrfToken} />
+                                        <button type="submit" className="text-sm text-gray-500 hover:text-white transition-colors bg-transparent border-none cursor-pointer p-0">
+                                            Sair
+                                        </button>
+                                    </form>
+                                </>
+                            ) : (
+                                <a href={window.DJANGO_CONTEXT?.homeUrl || '#'} className="bg-orange-600 hover:bg-orange-500 text-white px-5 py-2 rounded-md text-sm font-semibold transition-all">
+                                    Entrar
+                                </a>
+                            )}
+                        </div>
+                    </nav>
+
+                    {/* Main Content */}
+                    <main className="relative z-10 max-w-7xl mx-auto px-6 py-8">
+                        {/* Header */}
+                        <div className="mb-8 animate-fade-in">
+                            <h1 className="text-4xl font-bold mb-3">
+                                Estatísticas
+                            </h1>
+                            <p className="text-gray-400 text-lg">
+                                Compare sua performance com o modelo de IA e simule resultados financeiros.
+                            </p>
+                        </div>
+
+                        {/* Interactive Chart Section */}
+                        <div className="glass rounded-3xl p-8 mb-8 animate-slide-up">
+                            {/* Chart Header with Toggle */}
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+                                <div>
+                                    <h2 className="text-2xl font-bold mb-1 flex items-center gap-3">
+                                        <BarChart3 className="w-6 h-6 text-orange-500" />
+                                        Performance Mensal
+                                    </h2>
+                                    <p className="text-gray-500">
+                                        {viewMode === 'accuracy'
+                                            ? 'Taxa de acerto mensal (%)'
+                                            : `Lucro/Prejuízo mensal (Stake: R$ ${stakeValue})`
+                                        }
+                                    </p>
+                                </div>
+
+                                <ToggleSwitch
+                                    options={toggleOptions}
+                                    value={viewMode}
+                                    onChange={setViewMode}
+                                />
+                            </div>
+
+                            {/* Chart */}
+                            <div className="h-[400px] w-full">
+                                <InteractiveLineChart
+                                    mode={viewMode}
+                                    stakeValue={stakeValue}
+                                    predictions={predictions}
+                                />
+                            </div>
+
+                            {/* Legend */}
+                            <div className="flex justify-center gap-8 mt-6 pt-6 border-t border-white/5">
+                                <div className="flex items-center gap-2">
+                                    <div className="w-3 h-3 rounded-full bg-orange-500 shadow-lg shadow-orange-500/50"></div>
+                                    <span className="text-sm text-gray-400">NetMind AI</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <div className="w-3 h-3 rounded-full bg-blue-500"></div>
+                                    <span className="text-sm text-gray-400">Você</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Stake Input */}
+                        <StakeInput value={stakeValue} onChange={setStakeValue} />
+
+                        {/* KPI Cards */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mt-8">
+                            {/* Card 1: Assertividade Usuário */}
+                            <GlassKPICard
+                                icon={Target}
+                                title="Sua Assertividade"
+                                value={`${globalStats.userAccuracy}%`}
+                                subtitle={`${globalStats.userWins} de ${globalStats.totalGames} jogos`}
+                                trend={parseFloat(globalStats.userAccuracy) >= 50 ? 'up' : 'down'}
+                                trendValue={`${globalStats.userWins} vitórias`}
+                            />
+
+                            {/* Card 2: Assertividade IA */}
+                            <GlassKPICard
+                                icon={BrainCircuit}
+                                title="Assertividade IA"
+                                value={`${globalStats.aiAccuracy}%`}
+                                subtitle={`${globalStats.aiWins} de ${globalStats.totalGames} jogos`}
+                                trend={parseFloat(globalStats.aiAccuracy) >= 60 ? 'up' : 'down'}
+                                trendValue={`${globalStats.aiWins} vitórias`}
+                                accent={true}
+                            />
+
+                            {/* Card 3: Lucro Usuário */}
+                            <GlassKPICard
+                                icon={DollarSign}
+                                title="Seu Lucro Líquido"
+                                value={`R$ ${globalStats.userProfit}`}
+                                subtitle={`ROI: ${globalStats.userROI}%`}
+                                trend={parseFloat(globalStats.userProfit) >= 0 ? 'up' : 'down'}
+                                trendValue={`${globalStats.userROI}%`}
+                            />
+
+                            {/* Card 4: Lucro IA */}
+                            <GlassKPICard
+                                icon={Zap}
+                                title="Lucro da IA"
+                                value={`R$ ${globalStats.aiProfit}`}
+                                subtitle={`ROI: ${globalStats.aiROI}%`}
+                                trend={parseFloat(globalStats.aiProfit) >= 0 ? 'up' : 'down'}
+                                trendValue={`${globalStats.aiROI}%`}
+                                accent={true}
+                            />
+                        </div>
+
+                        {/* CTA Section */}
+                        <div className="mt-12 bg-gradient-to-r from-orange-600/20 to-orange-900/10 border border-orange-500/30 rounded-3xl p-10 text-center animate-slide-up">
+                            <h3 className="text-3xl font-bold mb-3">
+                                🎯 Pronto para mais desafios?
+                            </h3>
+                            <p className="text-gray-400 mb-8 max-w-xl mx-auto">
+                                A IA está com {globalStats.aiAccuracy}% de assertividade.
+                                Consiga superar esse resultado fazendo seus palpites!
+                            </p>
+                            <a
+                                href={window.DJANGO_CONTEXT?.matchesUrl || '#'}
+                                className="inline-flex items-center gap-2 bg-orange-600 hover:bg-orange-500 text-white px-8 py-4 rounded-xl font-bold transition-all shadow-[0_0_30px_rgba(234,88,12,0.4)] hover:shadow-[0_0_40px_rgba(234,88,12,0.5)]"
+                            >
+                                <Trophy className="w-5 h-5" />
+                                Ver Partidas Disponíveis
+                            </a>
+                        </div>
+                    </main>
+
+                    {/* Footer */}
+                    <footer className="relative z-10 py-8 border-t border-white/5 text-center text-gray-600 text-sm mt-16">
+                        <p>&copy; 2024 NetMind AI. Data provided for entertainment purposes only.</p>
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<StatisticsDashboard />);
+        {% endverbatim %}
+    </script>
+</body>
+
+</html>

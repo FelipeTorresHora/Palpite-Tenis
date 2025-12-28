@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NetMind.AI - Tennis Prediction Challenge</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Tailwind Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['Fira Code', 'monospace'],
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'fade-in': 'fadeIn 0.5s ease-in-out',
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0', transform: 'translateY(10px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Django Context Injection (safe) -->
+    {{ django_context|json_script:"django-context" }}
+
+    <script>
+        window.DJANGO_CONTEXT = JSON.parse(
+            document.getElementById("django-context").textContent
+        );
+    </script>
+
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050505;
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #050505;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        {% verbatim %}
+        const { useState, useEffect } = React;
+
+        // --- FUNÇÃO AUXILIAR PARA CURVAS DO GRÁFICO (Smoothing) ---
+        const createSmoothPath = (points, isClosed = false) => {
+            if (points.length === 0) return "";
+
+            const first = points[0];
+            let path = `M ${first.x},${first.y}`;
+
+            for (let i = 0; i < points.length - 1; i++) {
+                const p0 = points[i === 0 ? 0 : i - 1];
+                const p1 = points[i];
+                const p2 = points[i + 1];
+                const p3 = points[i + 2] || p2;
+
+                const cp1x = p1.x + (p2.x - p0.x) / 6;
+                const cp1y = p1.y + (p2.y - p0.y) / 6;
+                const cp2x = p2.x - (p3.x - p1.x) / 6;
+                const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+                path += ` C ${cp1x},${cp1y} ${cp2x},${cp2y} ${p2.x},${p2.y}`;
+            }
+
+            if (isClosed) {
+                const last = points[points.length - 1];
+                path += ` L ${last.x},100 L ${first.x},100 Z`;
+            }
+
+            return path;
+        };
+
+        // --- ÍCONES SVG ---
+        const Icon = ({ path, className, ...props }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} {...props}>{path}</svg>
+        );
+        const Activity = (props) => <Icon path={<><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></>} {...props} />;
+        const BrainCircuit = (props) => <Icon path={<><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" /><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" /><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" /><path d="M17.599 6.5a3 3 0 0 0 .399-1.375" /><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5" /><path d="M3.477 10.896a4 4 0 0 1 .585-.396" /><path d="M19.938 10.5a4 4 0 0 1 .585.396" /><path d="M6 18a4 4 0 0 1-1.97-3.284" /><path d="M17.97 14.716A4 4 0 0 1 18 18" /></>} {...props} />;
+        const User = (props) => <Icon path={<><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>} {...props} />;
+        const Cpu = (props) => <Icon path={<><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /><path d="M15 2v2" /><path d="M15 20v2" /><path d="M2 15h2" /><path d="M2 9h2" /><path d="M20 15h2" /><path d="M20 9h2" /><path d="M9 2v2" /><path d="M9 20v2" /></>} {...props} />;
+        const Trophy = (props) => <Icon path={<><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M4 22h16" /><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" /><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" /><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" /></>} {...props} />;
+        const TrendingUp = (props) => <Icon path={<><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></>} {...props} />;
+        const ArrowRight = (props) => <Icon path={<><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></>} {...props} />;
+        const X = (props) => <Icon path={<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>} {...props} />;
+
+        // --- LOGIN/REGISTER MODAL COMPONENT ---
+        const LoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
+            const [isRegistering, setIsRegistering] = useState(false);
+
+            // Login States
+            const [username, setUsername] = useState('');
+            const [password, setPassword] = useState('');
+            const [loginError, setLoginError] = useState('');
+            const [loginLoading, setLoginLoading] = useState(false);
+
+            // Register States
+            const [regName, setRegName] = useState('');
+            const [regEmail, setRegEmail] = useState('');
+            const [regPhone, setRegPhone] = useState('');
+            const [regPassword, setRegPassword] = useState('');
+
+            const handleLoginSubmit = async (e) => {
+                e.preventDefault();
+                setLoginError('');
+                setLoginLoading(true);
+
+                try {
+                    const response = await fetch(window.DJANGO_CONTEXT.apiLoginUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': window.DJANGO_CONTEXT.csrfToken
+                        },
+                        body: JSON.stringify({ username, password })
+                    });
+
+                    const data = await response.json();
+
+                    if (data.success) {
+                        onLoginSuccess(data.username);
+                        onClose();
+                        setUsername('');
+                        setPassword('');
+                    } else {
+                        setLoginError(data.error || 'Erro ao fazer login');
+                    }
+                } catch (err) {
+                    setLoginError('Erro de conexão. Tente novamente.');
+                } finally {
+                    setLoginLoading(false);
+                }
+            };
+
+            // Standard Form Submit for Register (let Django handle redirect)
+            // But we need to use a real form element that submits
+
+            if (!isOpen) return null;
+
+            return (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center">
+                    {/* Backdrop */}
+                    <div
+                        className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+                        onClick={onClose}
+                    />
+
+                    {/* Modal */}
+                    <div className="relative bg-[#0F0F0F] border border-gray-800 rounded-2xl p-8 w-full max-w-md mx-4 shadow-2xl animate-fade-in">
+                        {/* Close Button */}
+                        <button
+                            onClick={onClose}
+                            className="absolute top-4 right-4 text-gray-500 hover:text-white transition-colors"
+                        >
+                            <X className="w-5 h-5" />
+                        </button>
+
+                        {/* Header */}
+                        <div className="text-center mb-8">
+                            <div className="w-16 h-16 bg-orange-600/20 rounded-full flex items-center justify-center mx-auto mb-4">
+                                <BrainCircuit className="w-8 h-8 text-orange-500" />
+                            </div>
+                            <h2 className="text-2xl font-bold">
+                                {isRegistering ? 'Criar Conta' : 'Entrar no Desafio'}
+                            </h2>
+                            <p className="text-gray-400 text-sm mt-2">
+                                {isRegistering ? 'Preencha seus dados para começar' : 'Faça login para competir com a IA'}
+                            </p>
+                        </div>
+
+                        {/* LOGIN FORM */}
+                        {!isRegistering && (
+                            <form onSubmit={handleLoginSubmit} className="space-y-5">
+                                {loginError && (
+                                    <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-lg text-sm">
+                                        {loginError}
+                                    </div>
+                                )}
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-300 mb-2">Email</label>
+                                    <input
+                                        type="email"
+                                        value={username}
+                                        onChange={(e) => setUsername(e.target.value)}
+                                        className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors"
+                                        placeholder="seu@email.com"
+                                        required
+                                        autoFocus
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-300 mb-2">Senha</label>
+                                    <input
+                                        type="password"
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors"
+                                        placeholder="Digite sua senha"
+                                        required
+                                    />
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    disabled={loginLoading}
+                                    className="w-full bg-orange-600 hover:bg-orange-500 disabled:bg-orange-600/50 text-white py-3 rounded-lg font-bold transition-all shadow-[0_0_20px_rgba(234,88,12,0.3)] disabled:shadow-none"
+                                >
+                                    {loginLoading ? 'Entrando...' : 'Entrar'}
+                                </button>
+                            </form>
+                        )}
+
+                        {/* REGISTER FORM */}
+                        {isRegistering && (
+                            <form action={window.DJANGO_CONTEXT.registerUrl} method="POST" className="space-y-4">
+                                <input type="hidden" name="csrfmiddlewaretoken" value={window.DJANGO_CONTEXT.csrfToken} />
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-300 mb-1">Nome</label>
+                                    <input
+                                        type="text"
+                                        name="name"
+                                        className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors"
+                                        placeholder="Seu Nome"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-300 mb-1">Email</label>
+                                    <input
+                                        type="email"
+                                        name="email"
+                                        className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors"
+                                        placeholder="seu@email.com"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-300 mb-1">Telefone</label>
+                                    <input
+                                        type="tel"
+                                        name="phone"
+                                        className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors"
+                                        placeholder="(11) 99999-9999"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-300 mb-1">Senha</label>
+                                    <input
+                                        type="password"
+                                        name="password"
+                                        className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors"
+                                        placeholder="******"
+                                        required
+                                    />
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    className="w-full bg-green-600 hover:bg-green-500 text-white py-3 rounded-lg font-bold transition-all shadow-[0_0_20px_rgba(34,197,94,0.3)]"
+                                >
+                                    Criar Conta
+                                </button>
+                            </form>
+                        )}
+
+                        <div className="text-center mt-6">
+                            <button
+                                onClick={() => setIsRegistering(!isRegistering)}
+                                className="text-sm text-gray-400 hover:text-white underline transition-colors"
+                            >
+                                {isRegistering ? 'Já tem uma conta? Faça login' : 'Não tem conta? Cadastre-se'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- DICIONÁRIO DE TRADUÇÃO ---
+        const translations = {
+            en: {
+                navHow: "How it Works",
+                navLeader: "Leaderboard",
+                navModels: "Models",
+                navJoin: "Join the Challenge",
+                liveBadge: "Live: Australian Open Model v3.0",
+                heroTitle1: "Can you beat the",
+                heroTitle2: "Neural Network?",
+                heroDesc: "Submit your tennis predictions. Compare them instantly against our Machine Learning model. Track your accuracy vs. the Algorithm.",
+                btnPredict: "Make a Prediction",
+                btnAccuracy: "See AI Accuracy",
+                terminalUser: "User Input:",
+                terminalUserVal: "\"Alcaraz to win in 4 sets\"",
+                terminalProcessing: "AI Model Processing...",
+                terminalSteps: ["> Analyzing serve speed...", "> Calculating fatigue index...", "> Simulating 10,000 sets..."],
+                terminalResult: "AI Prediction",
+                terminalDivergence: "Divergence",
+                graphTitle: "Performance Benchmark",
+                graphDesc: "Average User Accuracy vs. NetMind AI Model (Last 30 Days)",
+                graphLabelHuman: "Human Average",
+                graphLabelAI: "AI Model",
+                graphROI: "Current AI ROI",
+                graphHigh: "All time high",
+                graphTooltipDiff: "Difference",
+                stepsTitle: "How the Challenge Works",
+                stepsDesc: "Put your knowledge to the test. Improve your skills by analyzing AI logic.",
+                step1Title: "1. Make Your Pick",
+                step1Desc: "Select the winner and set count for upcoming ATP/WTA matches before the lock time.",
+                step2Title: "2. Unlock AI Analysis",
+                step2Desc: "Once you submit, the AI reveals its prediction and the key data points.",
+                step3Title: "3. Track & Rank",
+                step3Desc: "Earn points for accuracy. See if you can maintain a higher ROI than the Neural Network.",
+                ctaTitle: "Ready to train your intuition?",
+                ctaDesc: "Join 12,000+ users testing their tennis knowledge against our models.",
+                ctaBtn: "Create Free Account"
+            },
+            pt: {
+                navHow: "Como Funciona",
+                navLeader: "Ranking",
+                navModels: "Modelos",
+                navJoin: "Entrar no Desafio",
+                liveBadge: "Ao Vivo: Modelo Australian Open v3.0",
+                heroTitle1: "Você consegue vencer a",
+                heroTitle2: "Rede Neural?",
+                heroDesc: "Envie seus palpites de tênis. Compare instantaneamente com nosso modelo de Machine Learning. Acompanhe sua precisão contra o Algoritmo.",
+                btnPredict: "Fazer Palpite",
+                btnAccuracy: "Ver Precisão da IA",
+                terminalUser: "Entrada do Usuário:",
+                terminalUserVal: "\"Alcaraz vence em 4 sets\"",
+                terminalProcessing: "Modelo IA Processando...",
+                terminalSteps: ["> Analisando velocidade saque...", "> Calculando índice fadiga...", "> Simulando 10.000 sets..."],
+                terminalResult: "Previsão da IA",
+                terminalDivergence: "Divergência",
+                graphTitle: "Benchmark de Performance",
+                graphDesc: "Média de Precisão Humana vs Modelo NetMind AI (Últimos 30 Dias)",
+                graphLabelHuman: "Média Humana",
+                graphLabelAI: "Modelo IA",
+                graphROI: "ROI Atual da IA",
+                graphHigh: "Recorde histórico",
+                graphTooltipDiff: "Diferença",
+                stepsTitle: "Como Funciona o Desafio",
+                stepsDesc: "Teste seu conhecimento. Melhore suas habilidades analisando a lógica da IA.",
+                step1Title: "1. Faça seu Palpite",
+                step1Desc: "Selecione o vencedor e a contagem de sets para jogos da ATP/WTA antes do fechamento.",
+                step2Title: "2. Libere a Análise",
+                step2Desc: "Após enviar, a IA revela a previsão dela e os dados chave (break points salvos, etc).",
+                step3Title: "3. Ranking & Evolução",
+                step3Desc: "Ganhe pontos por precisão. Veja se consegue manter um ROI maior que a Rede Neural.",
+                ctaTitle: "Pronto para treinar sua intuição?",
+                ctaDesc: "Junte-se a 12.000+ usuários testando seus conhecimentos contra nossos modelos.",
+                ctaBtn: "Criar Conta Grátis"
+            }
+        };
+
+        const TennisAiChallenge = () => {
+            const [lang, setLang] = useState('pt');
+            const t = translations[lang];
+
+            const [terminalStep, setTerminalStep] = useState(0);
+
+            // --- ESTADOS DE AUTENTICAÇÃO ---
+            const [isAuthenticated, setIsAuthenticated] = useState(window.DJANGO_CONTEXT.isAuthenticated);
+            const [username, setUsername] = useState(window.DJANGO_CONTEXT.username);
+            const [showLoginModal, setShowLoginModal] = useState(false);
+
+            const handleLoginSuccess = (newUsername) => {
+                setIsAuthenticated(true);
+                setUsername(newUsername);
+                window.location.href = window.DJANGO_CONTEXT.matchesUrl;
+            };
+
+            // --- ESTADOS DO GRÁFICO ---
+            const [hoveredIndex, setHoveredIndex] = useState(null);
+
+            // Dados do Gráfico (Simulados - FAKES SEMPRE)
+            const chartData = [
+                { label: 'W1', human: 30, ai: 45 },
+                { label: 'W2', human: 45, ai: 50 },
+                { label: 'W3', human: 25, ai: 60 },
+                { label: 'W4', human: 55, ai: 75 },
+                { label: 'W5', human: 40, ai: 82 },
+                { label: 'W6', human: 20, ai: 88 },
+            ];
+
+            // Mapeia dados para coordenadas 0-100 para o SVG
+            const points = chartData.map((d, i) => ({
+                x: (i / (chartData.length - 1)) * 100,
+                yHuman: 100 - d.human,
+                yAi: 100 - d.ai,
+                data: d
+            }));
+
+            const pathHuman = createSmoothPath(points.map(p => ({ x: p.x, y: p.yHuman })));
+            const pathAiLine = createSmoothPath(points.map(p => ({ x: p.x, y: p.yAi })));
+            const pathAiArea = createSmoothPath(points.map(p => ({ x: p.x, y: p.yAi })), true);
+
+
+            // Animação do Terminal
+            useEffect(() => {
+                const timer = setInterval(() => {
+                    setTerminalStep((prev) => (prev < 5 ? prev + 1 : 0));
+                }, 2000);
+                return () => clearInterval(timer);
+            }, []);
+
+            return (
+                <div className="min-h-screen bg-[#050505] text-white font-sans selection:bg-orange-500 selection:text-white overflow-x-hidden">
+
+                    {/* Background */}
+                    <div className="fixed inset-0 z-0 pointer-events-none">
+                        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-orange-600/10 rounded-full blur-[120px]" />
+                        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-blue-600/05 rounded-full blur-[120px]" />
+                        <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20" />
+                        <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]"></div>
+                    </div>
+
+                    {/* Navbar */}
+                    <nav className="relative z-50 flex items-center justify-between px-6 py-5 max-w-7xl mx-auto backdrop-blur-sm">
+                        <div className="flex items-center gap-2">
+                            <BrainCircuit className="text-orange-500 w-6 h-6" />
+                            <span className="font-bold text-xl tracking-tight">NetMind.AI</span>
+                        </div>
+
+                        <div className="hidden md:flex items-center gap-8 text-sm font-medium text-gray-400">
+                            <a href="#" className="hover:text-white transition-colors">{t.navHow}</a>
+                            <a href="#" className="hover:text-white transition-colors">{t.navLeader}</a>
+                            <a href="#" className="hover:text-white transition-colors">{t.navModels}</a>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                            <div className="flex bg-gray-900 rounded-lg p-1 border border-gray-800">
+                                <button onClick={() => setLang('pt')} className={`px-2 py-1 text-xs font-bold rounded ${lang === 'pt' ? 'bg-orange-600 text-white' : 'text-gray-500 hover:text-white'}`}>PT</button>
+                                <button onClick={() => setLang('en')} className={`px-2 py-1 text-xs font-bold rounded ${lang === 'en' ? 'bg-orange-600 text-white' : 'text-gray-500 hover:text-white'}`}>EN</button>
+                            </div>
+
+                            {isAuthenticated ? (
+                                <div className="flex items-center gap-4">
+                                    <span className="text-sm font-semibold text-gray-300 hidden sm:block">
+                                        Olá, {username}
+                                    </span>
+                                    <form action={window.DJANGO_CONTEXT.logoutUrl} method="post" className="inline">
+                                        <input type="hidden" name="csrfmiddlewaretoken" value={window.DJANGO_CONTEXT.csrfToken} />
+                                        <button type="submit" className="text-sm text-gray-400 hover:text-white transition-colors bg-transparent border-none cursor-pointer p-0">
+                                            Sair
+                                        </button>
+                                    </form>
+                                    <a href={window.DJANGO_CONTEXT.matchesUrl} className="hidden sm:block bg-orange-600 hover:bg-orange-500 text-white px-5 py-2 rounded-md text-sm font-semibold transition-all shadow-[0_0_15px_rgba(234,88,12,0.3)]">
+                                        Dashboard
+                                    </a>
+                                </div>
+                            ) : (
+                                <button
+                                    onClick={() => setShowLoginModal(true)}
+                                    className="hidden sm:block bg-orange-600 hover:bg-orange-500 text-white px-5 py-2 rounded-md text-sm font-semibold transition-all shadow-[0_0_15px_rgba(234,88,12,0.3)]"
+                                >
+                                    {t.navJoin}
+                                </button>
+                            )}
+                        </div>
+                    </nav>
+
+                    {/* Hero */}
+                    <header className="relative z-10 pt-20 pb-20 px-6 text-center max-w-5xl mx-auto">
+                        <div className="flex justify-center mb-8">
+                            <div className="flex items-center gap-2 px-3 py-1 rounded-full border border-gray-800 bg-gray-900/50 text-xs text-gray-400">
+                                <span className="relative flex h-2 w-2">
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span>
+                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-orange-500"></span>
+                                </span>
+                                <span>{t.liveBadge}</span>
+                            </div>
+                        </div>
+
+                        <h1 className="text-5xl md:text-7xl font-extrabold tracking-tight mb-6 leading-[1.1]">
+                            {t.heroTitle1} <br />
+                            <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-600">
+                                {t.heroTitle2}
+                            </span>
+                        </h1>
+
+                        <p className="text-lg md:text-xl text-gray-400 mb-10 max-w-2xl mx-auto leading-relaxed">
+                            {t.heroDesc}
+                        </p>
+
+                        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
+                            <a href={window.DJANGO_CONTEXT.matchesUrl} className="w-full sm:w-auto bg-white text-black px-8 py-3 rounded-lg font-bold hover:bg-gray-200 transition flex items-center justify-center gap-2">
+                                <User className="w-4 h-4" />
+                                {t.btnPredict}
+                            </a>
+                            <button className="w-full sm:w-auto bg-transparent border border-gray-700 text-white px-8 py-3 rounded-lg font-bold hover:bg-gray-900 transition flex items-center justify-center gap-2">
+                                <Cpu className="w-4 h-4" />
+                                {t.btnAccuracy}
+                            </button>
+                        </div>
+
+                        {/* Terminal */}
+                        <div className="relative mx-auto max-w-3xl perspective-1000 mb-24">
+                            <div className="relative bg-[#0F0F0F] rounded-xl border border-gray-800 shadow-2xl overflow-hidden transform rotate-x-12 transition-transform hover:scale-[1.01] duration-500 group">
+                                <div className="flex items-center justify-between px-4 py-3 bg-[#1a1a1a] border-b border-gray-800">
+                                    <div className="flex gap-2">
+                                        <div className="w-3 h-3 rounded-full bg-red-500/20 border border-red-500/50" />
+                                        <div className="w-3 h-3 rounded-full bg-yellow-500/20 border border-yellow-500/50" />
+                                        <div className="w-3 h-3 rounded-full bg-green-500/20 border border-green-500/50" />
+                                    </div>
+                                    <div className="text-xs font-mono text-gray-500">Validation Environment</div>
+                                </div>
+                                <div className="p-6 text-left font-mono text-sm md:text-base h-[300px] flex flex-col gap-3">
+                                    <div className="text-gray-400 border-b border-gray-800 pb-2 mb-2">Match: <span className="text-white">C. Alcaraz vs J. Sinner</span></div>
+                                    {terminalStep >= 0 && (
+                                        <div className="flex items-center gap-3 animate-fade-in">
+                                            <User className="w-4 h-4 text-blue-400" />
+                                            <span className="text-gray-300">{t.terminalUser}</span>
+                                            <span className="text-blue-400 font-bold">{t.terminalUserVal}</span>
+                                        </div>
+                                    )}
+                                    {terminalStep >= 1 && (
+                                        <div className="flex items-center gap-3 mt-2 animate-fade-in">
+                                            <Cpu className="w-4 h-4 text-orange-500" />
+                                            <span className="text-gray-300">{t.terminalProcessing}</span>
+                                        </div>
+                                    )}
+                                    {terminalStep >= 2 && (
+                                        <div className="pl-7 text-xs text-gray-500 space-y-1">
+                                            <div>{t.terminalSteps[0]}</div>
+                                            <div>{t.terminalSteps[1]}</div>
+                                            <div>{t.terminalSteps[2]}</div>
+                                        </div>
+                                    )}
+                                    {terminalStep >= 3 && (
+                                        <div className="mt-4 p-3 bg-gray-900 border border-orange-500/30 rounded text-orange-200 flex justify-between items-center">
+                                            <div>
+                                                <div className="text-xs text-orange-500 font-bold uppercase">{t.terminalResult}</div>
+                                                <div className="text-white">J. Sinner Win (Probability 62%)</div>
+                                            </div>
+                                            <div className="text-right">
+                                                <div className="text-xs text-gray-500">{t.terminalDivergence}</div>
+                                                <div className="text-red-400 font-bold">High</div>
+                                            </div>
+                                        </div>
+                                    )}
+                                    {terminalStep >= 4 && (
+                                        <div className="mt-2 text-green-400 text-sm"><span className="text-gray-500">Result:</span> AI Prediction Correct (+23pts)</div>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="absolute -inset-4 bg-orange-500/10 blur-3xl -z-10 rounded-[3rem]" />
+                        </div>
+                    </header>
+
+                    {/* GRAPH SECTION INTERATIVA */}
+                    <section className="py-20 px-6 max-w-7xl mx-auto border-t border-gray-800/50">
+                        <div className="flex flex-col md:flex-row items-end justify-between mb-12 gap-6">
+                            <div>
+                                <h2 className="text-3xl font-bold mb-2">{t.graphTitle}</h2>
+                                <p className="text-gray-400">{t.graphDesc}</p>
+                            </div>
+                            <div className="flex items-center gap-6 text-sm">
+                                <div className="flex items-center gap-2">
+                                    <div className="w-3 h-3 rounded-full bg-blue-600"></div>
+                                    <span className="text-gray-300">{t.graphLabelHuman}</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <div className="w-3 h-3 rounded-full bg-orange-500 shadow-[0_0_10px_orange]"></div>
+                                    <span className="text-orange-400 font-bold">{t.graphLabelAI}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div
+                            className="relative w-full h-[450px] bg-gray-900/20 border border-gray-800 rounded-2xl p-6 select-none"
+                            onMouseLeave={() => setHoveredIndex(null)}
+                        >
+                            <div className="absolute inset-0 flex flex-col justify-between p-6 pointer-events-none opacity-20 z-0">
+                                {[...Array(5)].map((_, i) => (
+                                    <div key={i} className="w-full h-px bg-gray-600 dashed" />
+                                ))}
+                            </div>
+
+                            <div className="relative w-full h-full flex items-end px-2 z-10">
+                                <svg className="w-full h-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
+                                    <defs>
+                                        <linearGradient id="gradientAI" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stopColor="#f97316" stopOpacity="0.4" />
+                                            <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
+                                        </linearGradient>
+                                    </defs>
+
+                                    {/* Linha Humana */}
+                                    <path d={pathHuman} fill="none" stroke="#2563eb" strokeWidth="1.5" className="opacity-70 transition-all duration-300" />
+
+                                    {/* Linha IA */}
+                                    <path d={pathAiArea} fill="url(#gradientAI)" className="opacity-60 transition-all duration-300" />
+                                    <path d={pathAiLine} fill="none" stroke="#f97316" strokeWidth="2" strokeLinecap="round" className="drop-shadow-[0_0_10px_rgba(249,115,22,0.6)]" />
+
+                                    {/* Interação */}
+                                    {points.map((point, index) => {
+                                        const isActive = hoveredIndex === index;
+                                        return (
+                                            <g key={index}>
+                                                <line x1={point.x} y1="0" x2={point.x} y2="100" stroke="white" strokeWidth="0.5" strokeDasharray="2,2" className={`transition-opacity duration-200 ${isActive ? 'opacity-30' : 'opacity-0'}`} />
+                                                <circle cx={point.x} cy={point.yHuman} r={isActive ? 2 : 1} fill="#2563eb" className={`transition-all duration-200 ${isActive ? 'opacity-100 scale-150' : 'opacity-60'}`} />
+                                                <circle cx={point.x} cy={point.yAi} r={isActive ? 2 : 1} fill="#f97316" className={`transition-all duration-200 ${isActive ? 'opacity-100 scale-150' : 'opacity-80'}`} />
+                                                <rect x={point.x - (50 / (points.length - 1))} y="0" width={100 / (points.length - 1)} height="100" fill="transparent" className="cursor-crosshair" onMouseEnter={() => setHoveredIndex(index)} />
+                                            </g>
+                                        );
+                                    })}
+                                </svg>
+
+                                {/* Tooltip Dinâmico */}
+                                {hoveredIndex !== null && (
+                                    <div
+                                        className="absolute top-0 transform -translate-x-1/2 bg-gray-900/95 border border-gray-700 p-4 rounded-xl shadow-2xl backdrop-blur-md z-50 min-w-[180px] pointer-events-none transition-all duration-150 ease-out"
+                                        style={{ left: `${points[hoveredIndex].x}%`, top: '10%' }}
+                                    >
+                                        <div className="text-xs text-gray-500 font-mono mb-2 border-b border-gray-800 pb-1">Week {hoveredIndex + 1} Stats</div>
+                                        <div className="flex justify-between items-center mb-1">
+                                            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-orange-500"></div><span className="text-sm text-gray-300">AI Model</span></div>
+                                            <span className="text-orange-400 font-bold">{points[hoveredIndex].data.ai}%</span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-blue-600"></div><span className="text-sm text-gray-300">Human</span></div>
+                                            <span className="text-blue-400 font-bold">{points[hoveredIndex].data.human}%</span>
+                                        </div>
+                                        <div className="mt-3 pt-2 border-t border-gray-800 flex items-center justify-between">
+                                            <span className="text-xs text-gray-500">{t.graphTooltipDiff}</span>
+                                            <span className="text-xs font-mono text-green-400 bg-green-900/20 px-2 py-0.5 rounded">+{(points[hoveredIndex].data.ai - points[hoveredIndex].data.human)}%</span>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Badge Padrão */}
+                                {hoveredIndex === null && (
+                                    <div className="absolute top-[10%] right-[5%] bg-gray-900/90 border border-orange-500/30 p-3 rounded-lg backdrop-blur-md shadow-xl animate-fade-in">
+                                        <div className="text-xs text-gray-400">{t.graphROI}</div>
+                                        <div className="text-xl font-bold text-orange-500">+24.8%</div>
+                                        <div className="text-[10px] text-green-400 flex items-center gap-1">
+                                            <TrendingUp className="w-3 h-3" /> {t.graphHigh}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Steps */}
+                    <section className="py-24 px-6 max-w-7xl mx-auto">
+                        <div className="text-center mb-16">
+                            <h2 className="text-3xl font-bold mb-4">{t.stepsTitle}</h2>
+                            <p className="text-gray-400">{t.stepsDesc}</p>
+                        </div>
+
+                        <div className="grid md:grid-cols-3 gap-8">
+                            {[
+                                { icon: User, title: t.step1Title, desc: t.step1Desc },
+                                { icon: BrainCircuit, title: t.step2Title, desc: t.step2Desc },
+                                { icon: Trophy, title: t.step3Title, desc: t.step3Desc }
+                            ].map((feature, idx) => (
+                                <div key={idx} className="bg-gray-900/30 border border-gray-800 p-8 rounded-2xl hover:border-orange-500/50 transition-colors group">
+                                    <div className="w-12 h-12 bg-gray-800 rounded-lg flex items-center justify-center mb-6 group-hover:bg-orange-500/20 transition-colors">
+                                        <feature.icon className="w-6 h-6 text-orange-500" />
+                                    </div>
+                                    <h3 className="text-xl font-bold mb-3">{feature.title}</h3>
+                                    <p className="text-gray-400 leading-relaxed text-sm">{feature.desc}</p>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+
+                    {/* Footer */}
+                    <section className="py-20 text-center relative overflow-hidden bg-gray-900/20 border-t border-gray-800">
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-orange-600/10 rounded-full blur-[100px] -z-10" />
+                        <h2 className="text-4xl md:text-5xl font-bold mb-6">{t.ctaTitle}</h2>
+                        <p className="text-gray-400 mb-8 max-w-lg mx-auto">{t.ctaDesc}</p>
+                        <button className="bg-white text-black px-8 py-4 rounded-lg font-bold hover:bg-gray-200 transition flex items-center gap-2 mx-auto">
+                            {t.ctaBtn} <ArrowRight className="w-4 h-4" />
+                        </button>
+                    </section>
+
+                    <footer className="py-12 border-t border-gray-900 text-center text-gray-600 text-sm bg-black">
+                        <p>&copy; 2024 NetMind AI. Data provided for entertainment purposes only.</p>
+                    </footer>
+
+                    {/* Login Modal */}
+                    <LoginModal
+                        isOpen={showLoginModal}
+                        onClose={() => setShowLoginModal(false)}
+                        onLoginSuccess={handleLoginSuccess}
+                    />
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<TennisAiChallenge />);
+        {% endverbatim %}
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,15 @@
+# Django
+Django>=4.2,<5.0
+django-extensions>=3.2.3
+
+# Machine Learning
+xgboost>=2.0.0
+scikit-learn>=1.3.0
+numpy>=1.24.0
+pandas>=2.0.0
+
+# Database (produção)
+psycopg2-binary>=2.9.9
+
+# Utils
+python-dotenv>=1.0.0

@@ -1,0 +1,211 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ match.player_1.name }} vs {{ match.player_2.name }} - Palpite{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row mb-4">
+        <div class="col-12">
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb">
+                    <li class="breadcrumb-item"><a href="{% url 'core:dashboard' %}">Dashboard</a></li>
+                    <li class="breadcrumb-item"><a href="{% url 'predictions:matches_list' %}">Partidas</a></li>
+                    <li class="breadcrumb-item active">Palpite</li>
+                </ol>
+            </nav>
+        </div>
+    </div>
+
+    <!-- Match Info -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body text-center">
+                    <span class="badge bg-secondary mb-2">{{ match.tournament_name }} - {{ match.round_name }}</span>
+                    <h2 class="mb-1">
+                        <span class="badge bg-{{ match.surface }}">
+                            {% if match.surface == 'H' %}Hard{% elif match.surface == 'C' %}Clay{% else %}Grass{% endif
+                            %}
+                        </span>
+                        | Melhor de {{ match.best_of }}
+                    </h2>
+                    <p class="text-muted">
+                        📅 {{ match.scheduled_date|date:"d/m/Y H:i" }}
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ML Prediction -->
+    {% if ml_prediction %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card border-success">
+                <div class="card-header bg-transparent">
+                    <h5 class="mb-0">🤖 Predição do Modelo ML</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row text-center">
+                        <div class="col-5">
+                            <h4
+                                class="{% if ml_prediction.predicted_winner == match.player_1 %}text-success{% endif %}">
+                                {{ match.player_1.name }}
+                            </h4>
+                            <div class="progress mb-2" style="height: 25px;">
+                                <div class="progress-bar bg-success"
+                                    style="width: {{ ml_prediction.probability_player_1|floatformat:0 }}%">
+                                    {{ ml_prediction.probability_player_1|floatformat:1 }}%
+                                </div>
+                            </div>
+                            <small class="text-muted">
+                                Rank: #{{ match.player_1.current_atp_rank|default:"N/R" }} |
+                                ELO: {{ match.player_1.current_elo|floatformat:0|default:"1500" }}
+                            </small>
+                        </div>
+                        <div class="col-2 d-flex align-items-center justify-content-center">
+                            <span class="display-6 text-muted">VS</span>
+                        </div>
+                        <div class="col-5">
+                            <h4
+                                class="{% if ml_prediction.predicted_winner == match.player_2 %}text-success{% endif %}">
+                                {{ match.player_2.name }}
+                            </h4>
+                            <div class="progress mb-2" style="height: 25px;">
+                                <div class="progress-bar bg-primary"
+                                    style="width: {{ ml_prediction.probability_player_2|floatformat:0 }}%">
+                                    {{ ml_prediction.probability_player_2|floatformat:1 }}%
+                                </div>
+                            </div>
+                            <small class="text-muted">
+                                Rank: #{{ match.player_2.current_atp_rank|default:"N/R" }} |
+                                ELO: {{ match.player_2.current_elo|floatformat:0|default:"1500" }}
+                            </small>
+                        </div>
+                    </div>
+                    <div class="text-center mt-3">
+                        <span class="prediction-badge ml">
+                            IA aposta em: {{ ml_prediction.predicted_winner.name }} ({{
+                            ml_prediction.confidence_percentage|floatformat:1 }}%)
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- User Prediction Form -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">👤 Seu Palpite</h5>
+                </div>
+                <div class="card-body">
+                    {% if existing_prediction %}
+                    <div class="alert alert-info">
+                        <strong>Você já fez um palpite:</strong>
+                        {{ existing_prediction.predicted_winner.name }}
+                        (Confiança: {{ existing_prediction.confidence|floatformat:0 }}%)
+                        <br>
+                        <small>Você pode alterar seu palpite abaixo.</small>
+                    </div>
+                    {% endif %}
+
+                    <form method="post" id="predictionForm">
+                        {% csrf_token %}
+
+                        <p class="text-center mb-4">Quem você acha que vai ganhar?</p>
+
+                        <div class="row g-4 mb-4">
+                            <div class="col-md-6">
+                                <div class="player-card card h-100 {% if existing_prediction.predicted_winner == match.player_1 %}selected{% endif %}"
+                                    onclick="selectPlayer('{{ match.player_1.id }}', this)">
+                                    <div class="card-body text-center py-4">
+                                        <h3>{{ match.player_1.name }}</h3>
+                                        <p class="text-muted mb-0">
+                                            Rank: #{{ match.player_1.current_atp_rank|default:"N/R" }}<br>
+                                            Vitórias (últimas 10): {{ match.player_1.win_rate_last_10|floatformat:0 }}%
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="player-card card h-100 {% if existing_prediction.predicted_winner == match.player_2 %}selected{% endif %}"
+                                    onclick="selectPlayer('{{ match.player_2.id }}', this)">
+                                    <div class="card-body text-center py-4">
+                                        <h3>{{ match.player_2.name }}</h3>
+                                        <p class="text-muted mb-0">
+                                            Rank: #{{ match.player_2.current_atp_rank|default:"N/R" }}<br>
+                                            Vitórias (últimas 10): {{ match.player_2.win_rate_last_10|floatformat:0 }}%
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <input type="hidden" name="winner_id" id="winnerId"
+                            value="{{ existing_prediction.predicted_winner.id|default:'' }}">
+
+                        <div class="mb-4">
+                            <label for="confidence" class="form-label">
+                                Qual sua confiança? <strong id="confidenceValue">{{
+                                    existing_prediction.confidence|floatformat:0|default:'50' }}%</strong>
+                            </label>
+                            <input type="range" class="form-range" id="confidence" name="confidence" min="0.5" max="1"
+                                step="0.05" value="{{ existing_prediction.confidence|default:'0.5' }}"
+                                oninput="updateConfidence(this.value)">
+                            <div class="d-flex justify-content-between text-muted">
+                                <span>50% (Incerto)</span>
+                                <span>100% (Certeza)</span>
+                            </div>
+                        </div>
+
+                        <div class="text-center">
+                            <button type="submit" class="btn btn-primary btn-lg px-5" id="submitBtn" disabled>
+                                {% if existing_prediction %}Atualizar Palpite{% else %}Confirmar Palpite{% endif %}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let selectedPlayer = document.getElementById('winnerId').value || null;
+
+    function selectPlayer(playerId, element) {
+        // Remove seleção anterior
+        document.querySelectorAll('.player-card').forEach(card => {
+            card.classList.remove('selected');
+        });
+
+        // Adiciona seleção ao card clicado
+        element.classList.add('selected');
+
+        // Atualiza valor do input
+        document.getElementById('winnerId').value = playerId;
+        selectedPlayer = playerId;
+
+        // Habilita botão de submit
+        document.getElementById('submitBtn').disabled = false;
+    }
+
+    function updateConfidence(value) {
+        document.getElementById('confidenceValue').textContent = Math.round(value * 100) + '%';
+    }
+
+    // Inicializar estado do botão
+    document.addEventListener('DOMContentLoaded', function () {
+        if (selectedPlayer) {
+            document.getElementById('submitBtn').disabled = false;
+        }
+        updateConfidence(document.getElementById('confidence').value);
+    });
+</script>
+{% endblock %}
