@@ -40,6 +40,9 @@
     <!-- Babel -->
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
     <!-- Django Context Injection (safe) -->
     {{ django_context|json_script:"django-context" }}
 
@@ -82,36 +85,7 @@
 
     <script type="text/babel">
         {% verbatim %}
-        const { useState, useEffect } = React;
-
-        // --- FUNÇÃO AUXILIAR PARA CURVAS DO GRÁFICO (Smoothing) ---
-        const createSmoothPath = (points, isClosed = false) => {
-            if (points.length === 0) return "";
-
-            const first = points[0];
-            let path = `M ${first.x},${first.y}`;
-
-            for (let i = 0; i < points.length - 1; i++) {
-                const p0 = points[i === 0 ? 0 : i - 1];
-                const p1 = points[i];
-                const p2 = points[i + 1];
-                const p3 = points[i + 2] || p2;
-
-                const cp1x = p1.x + (p2.x - p0.x) / 6;
-                const cp1y = p1.y + (p2.y - p0.y) / 6;
-                const cp2x = p2.x - (p3.x - p1.x) / 6;
-                const cp2y = p2.y - (p3.y - p1.y) / 6;
-
-                path += ` C ${cp1x},${cp1y} ${cp2x},${cp2y} ${p2.x},${p2.y}`;
-            }
-
-            if (isClosed) {
-                const last = points[points.length - 1];
-                path += ` L ${last.x},100 L ${first.x},100 Z`;
-            }
-
-            return path;
-        };
+        const { useState, useEffect, useRef } = React;
 
         // --- ÍCONES SVG ---
         const Icon = ({ path, className, ...props }) => (
@@ -125,6 +99,141 @@
         const TrendingUp = (props) => <Icon path={<><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></>} {...props} />;
         const ArrowRight = (props) => <Icon path={<><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></>} {...props} />;
         const X = (props) => <Icon path={<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>} {...props} />;
+
+        // --- PERFORMANCE CHART COMPONENT (Chart.js) ---
+        const PerformanceChart = ({ chartData, t }) => {
+            const canvasRef = useRef(null);
+            const chartRef = useRef(null);
+
+            useEffect(() => {
+                if (!canvasRef.current) return;
+
+                if (chartRef.current) {
+                    chartRef.current.destroy();
+                }
+
+                const ctx = canvasRef.current.getContext('2d');
+
+                // Gradientes
+                const orangeGradient = ctx.createLinearGradient(0, 0, 0, 350);
+                orangeGradient.addColorStop(0, 'rgba(249, 115, 22, 0.4)');
+                orangeGradient.addColorStop(1, 'rgba(249, 115, 22, 0)');
+
+                const blueGradient = ctx.createLinearGradient(0, 0, 0, 350);
+                blueGradient.addColorStop(0, 'rgba(59, 130, 246, 0.2)');
+                blueGradient.addColorStop(1, 'rgba(59, 130, 246, 0)');
+
+                chartRef.current = new Chart(canvasRef.current, {
+                    type: 'line',
+                    data: {
+                        labels: chartData.map(d => d.label),
+                        datasets: [
+                            {
+                                label: t.graphLabelAI,
+                                data: chartData.map(d => d.ai),
+                                borderColor: '#F97316',
+                                backgroundColor: orangeGradient,
+                                fill: true,
+                                tension: 0.4,
+                                pointRadius: 6,
+                                pointHoverRadius: 10,
+                                pointBackgroundColor: '#F97316',
+                                pointBorderColor: '#050505',
+                                pointBorderWidth: 3,
+                                borderWidth: 3,
+                            },
+                            {
+                                label: t.graphLabelHuman,
+                                data: chartData.map(d => d.human),
+                                borderColor: '#3B82F6',
+                                backgroundColor: blueGradient,
+                                fill: true,
+                                tension: 0.4,
+                                pointRadius: 6,
+                                pointHoverRadius: 10,
+                                pointBackgroundColor: '#3B82F6',
+                                pointBorderColor: '#050505',
+                                pointBorderWidth: 3,
+                                borderWidth: 3,
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: {
+                            duration: 1000,
+                            easing: 'easeInOutQuart'
+                        },
+                        interaction: {
+                            intersect: false,
+                            mode: 'index'
+                        },
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                backgroundColor: 'rgba(15, 15, 15, 0.95)',
+                                titleColor: '#fff',
+                                titleFont: { size: 14, weight: 'bold', family: 'Inter' },
+                                bodyColor: '#9CA3AF',
+                                bodyFont: { size: 13, family: 'Inter' },
+                                borderColor: 'rgba(249, 115, 22, 0.3)',
+                                borderWidth: 1,
+                                cornerRadius: 12,
+                                padding: 16,
+                                displayColors: true,
+                                boxPadding: 6,
+                                callbacks: {
+                                    title: (ctx) => `Semana ${ctx[0].label}`,
+                                    label: (ctx) => ` ${ctx.dataset.label}: ${ctx.parsed.y}%`,
+                                    afterBody: (ctx) => {
+                                        const ai = ctx[0].parsed.y;
+                                        const human = ctx[1]?.parsed?.y || 0;
+                                        const diff = ai - human;
+                                        return `\n${t.graphTooltipDiff}: ${diff > 0 ? '+' : ''}${diff}%`;
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                max: 100,
+                                ticks: {
+                                    color: '#6B7280',
+                                    font: { family: 'Inter', size: 12 },
+                                    callback: (value) => `${value}%`,
+                                    stepSize: 20
+                                },
+                                grid: {
+                                    color: 'rgba(255,255,255,0.05)',
+                                    drawBorder: false
+                                },
+                                border: { display: false }
+                            },
+                            x: {
+                                ticks: {
+                                    color: '#6B7280',
+                                    font: { family: 'Inter', size: 12 }
+                                },
+                                grid: { display: false },
+                                border: { display: false }
+                            }
+                        }
+                    }
+                });
+
+                return () => {
+                    if (chartRef.current) {
+                        chartRef.current.destroy();
+                    }
+                };
+            }, [chartData, t]);
+
+            return <canvas ref={canvasRef}></canvas>;
+        };
 
         // --- LOGIN/REGISTER MODAL COMPONENT ---
         const LoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
@@ -332,7 +441,7 @@
                 liveBadge: "Live: Australian Open Model v3.0",
                 heroTitle1: "Can you beat the",
                 heroTitle2: "Neural Network?",
-                heroDesc: "Submit your tennis predictions. Compare them instantly against our Machine Learning model. Track your accuracy vs. the Algorithm.",
+                heroDesc: "Submit your tennis predictions. After results are in, compare your accuracy against our Machine Learning model. Track who's winning: You or the Algorithm.",
                 btnPredict: "Make a Prediction",
                 btnAccuracy: "See AI Accuracy",
                 terminalUser: "User Input:",
@@ -352,10 +461,10 @@
                 stepsDesc: "Put your knowledge to the test. Improve your skills by analyzing AI logic.",
                 step1Title: "1. Make Your Pick",
                 step1Desc: "Select the winner and set count for upcoming ATP/WTA matches before the lock time.",
-                step2Title: "2. Unlock AI Analysis",
-                step2Desc: "Once you submit, the AI reveals its prediction and the key data points.",
-                step3Title: "3. Track & Rank",
-                step3Desc: "Earn points for accuracy. See if you can maintain a higher ROI than the Neural Network.",
+                step2Title: "2. Track & Compare",
+                step2Desc: "Compare your hit rate and profit against the AI. See who consistently picks better and earns more.",
+                step3Title: "3. Unlock AI Analysis",
+                step3Desc: "Upgrade to Premium to unlock AI predictions.",
                 ctaTitle: "Ready to train your intuition?",
                 ctaDesc: "Join 12,000+ users testing their tennis knowledge against our models.",
                 ctaBtn: "Create Free Account"
@@ -368,7 +477,7 @@
                 liveBadge: "Ao Vivo: Modelo Australian Open v3.0",
                 heroTitle1: "Você consegue vencer a",
                 heroTitle2: "Rede Neural?",
-                heroDesc: "Envie seus palpites de tênis. Compare instantaneamente com nosso modelo de Machine Learning. Acompanhe sua precisão contra o Algoritmo.",
+                heroDesc: "Envie seus palpites de tênis. Após os resultados, compare sua precisão com nosso modelo de Machine Learning. Veja quem está ganhando: Você ou o Algoritmo.",
                 btnPredict: "Fazer Palpite",
                 btnAccuracy: "Ver Precisão da IA",
                 terminalUser: "Entrada do Usuário:",
@@ -388,10 +497,10 @@
                 stepsDesc: "Teste seu conhecimento. Melhore suas habilidades analisando a lógica da IA.",
                 step1Title: "1. Faça seu Palpite",
                 step1Desc: "Selecione o vencedor e a contagem de sets para jogos da ATP/WTA antes do fechamento.",
-                step2Title: "2. Libere a Análise",
-                step2Desc: "Após enviar, a IA revela a previsão dela e os dados chave (break points salvos, etc).",
-                step3Title: "3. Ranking & Evolução",
-                step3Desc: "Ganhe pontos por precisão. Veja se consegue manter um ROI maior que a Rede Neural.",
+                step2Title: "2. Acompanhe & Compare",
+                step2Desc: "Compare sua taxa de acerto e lucro com a IA. Veja quem acerta mais e lucra mais consistentemente.",
+                step3Title: "3. Libere a Análise",
+                step3Desc: "Assine o Premium para desbloquear as previsões da IA.",
                 ctaTitle: "Pronto para treinar sua intuição?",
                 ctaDesc: "Junte-se a 12.000+ usuários testando seus conhecimentos contra nossos modelos.",
                 ctaBtn: "Criar Conta Grátis"
@@ -415,9 +524,6 @@
                 window.location.href = window.DJANGO_CONTEXT.matchesUrl;
             };
 
-            // --- ESTADOS DO GRÁFICO ---
-            const [hoveredIndex, setHoveredIndex] = useState(null);
-
             // Dados do Gráfico (Simulados - FAKES SEMPRE)
             const chartData = [
                 { label: 'W1', human: 30, ai: 45 },
@@ -427,18 +533,6 @@
                 { label: 'W5', human: 40, ai: 82 },
                 { label: 'W6', human: 20, ai: 88 },
             ];
-
-            // Mapeia dados para coordenadas 0-100 para o SVG
-            const points = chartData.map((d, i) => ({
-                x: (i / (chartData.length - 1)) * 100,
-                yHuman: 100 - d.human,
-                yAi: 100 - d.ai,
-                data: d
-            }));
-
-            const pathHuman = createSmoothPath(points.map(p => ({ x: p.x, y: p.yHuman })));
-            const pathAiLine = createSmoothPath(points.map(p => ({ x: p.x, y: p.yAi })));
-            const pathAiArea = createSmoothPath(points.map(p => ({ x: p.x, y: p.yAi })), true);
 
 
             // Animação do Terminal
@@ -467,11 +561,6 @@
                             <span className="font-bold text-xl tracking-tight">NetMind.AI</span>
                         </div>
 
-                        <div className="hidden md:flex items-center gap-8 text-sm font-medium text-gray-400">
-                            <a href="#" className="hover:text-white transition-colors">{t.navHow}</a>
-                            <a href="#" className="hover:text-white transition-colors">{t.navLeader}</a>
-                            <a href="#" className="hover:text-white transition-colors">{t.navModels}</a>
-                        </div>
 
                         <div className="flex items-center gap-4">
                             <div className="flex bg-gray-900 rounded-lg p-1 border border-gray-800">
@@ -529,11 +618,17 @@
                         </p>
 
                         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
-                            <a href={window.DJANGO_CONTEXT.matchesUrl} className="w-full sm:w-auto bg-white text-black px-8 py-3 rounded-lg font-bold hover:bg-gray-200 transition flex items-center justify-center gap-2">
+                            <button
+                                onClick={() => isAuthenticated ? window.location.href = window.DJANGO_CONTEXT.matchesUrl : setShowLoginModal(true)}
+                                className="w-full sm:w-auto bg-white text-black px-8 py-3 rounded-lg font-bold hover:bg-gray-200 transition flex items-center justify-center gap-2"
+                            >
                                 <User className="w-4 h-4" />
                                 {t.btnPredict}
-                            </a>
-                            <button className="w-full sm:w-auto bg-transparent border border-gray-700 text-white px-8 py-3 rounded-lg font-bold hover:bg-gray-900 transition flex items-center justify-center gap-2">
+                            </button>
+                            <button
+                                onClick={() => document.getElementById('graph-section').scrollIntoView({ behavior: 'smooth' })}
+                                className="w-full sm:w-auto bg-transparent border border-gray-700 text-white px-8 py-3 rounded-lg font-bold hover:bg-gray-900 transition flex items-center justify-center gap-2"
+                            >
                                 <Cpu className="w-4 h-4" />
                                 {t.btnAccuracy}
                             </button>
@@ -594,7 +689,7 @@
                     </header>
 
                     {/* GRAPH SECTION INTERATIVA */}
-                    <section className="py-20 px-6 max-w-7xl mx-auto border-t border-gray-800/50">
+                    <section id="graph-section" className="py-20 px-6 max-w-7xl mx-auto border-t border-gray-800/50">
                         <div className="flex flex-col md:flex-row items-end justify-between mb-12 gap-6">
                             <div>
                                 <h2 className="text-3xl font-bold mb-2">{t.graphTitle}</h2>
@@ -612,78 +707,19 @@
                             </div>
                         </div>
 
-                        <div
-                            className="relative w-full h-[450px] bg-gray-900/20 border border-gray-800 rounded-2xl p-6 select-none"
-                            onMouseLeave={() => setHoveredIndex(null)}
-                        >
-                            <div className="absolute inset-0 flex flex-col justify-between p-6 pointer-events-none opacity-20 z-0">
-                                {[...Array(5)].map((_, i) => (
-                                    <div key={i} className="w-full h-px bg-gray-600 dashed" />
-                                ))}
+                        <div className="relative w-full h-[450px] bg-gray-900/20 border border-gray-800 rounded-2xl p-6">
+                            {/* ROI Badge */}
+                            <div className="absolute top-6 right-6 bg-gray-900/90 border border-orange-500/30 p-3 rounded-lg backdrop-blur-md shadow-xl z-10">
+                                <div className="text-xs text-gray-400">{t.graphROI}</div>
+                                <div className="text-xl font-bold text-orange-500">+24.8%</div>
+                                <div className="text-[10px] text-green-400 flex items-center gap-1">
+                                    <TrendingUp className="w-3 h-3" /> {t.graphHigh}
+                                </div>
                             </div>
 
-                            <div className="relative w-full h-full flex items-end px-2 z-10">
-                                <svg className="w-full h-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-                                    <defs>
-                                        <linearGradient id="gradientAI" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0%" stopColor="#f97316" stopOpacity="0.4" />
-                                            <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
-                                        </linearGradient>
-                                    </defs>
-
-                                    {/* Linha Humana */}
-                                    <path d={pathHuman} fill="none" stroke="#2563eb" strokeWidth="1.5" className="opacity-70 transition-all duration-300" />
-
-                                    {/* Linha IA */}
-                                    <path d={pathAiArea} fill="url(#gradientAI)" className="opacity-60 transition-all duration-300" />
-                                    <path d={pathAiLine} fill="none" stroke="#f97316" strokeWidth="2" strokeLinecap="round" className="drop-shadow-[0_0_10px_rgba(249,115,22,0.6)]" />
-
-                                    {/* Interação */}
-                                    {points.map((point, index) => {
-                                        const isActive = hoveredIndex === index;
-                                        return (
-                                            <g key={index}>
-                                                <line x1={point.x} y1="0" x2={point.x} y2="100" stroke="white" strokeWidth="0.5" strokeDasharray="2,2" className={`transition-opacity duration-200 ${isActive ? 'opacity-30' : 'opacity-0'}`} />
-                                                <circle cx={point.x} cy={point.yHuman} r={isActive ? 2 : 1} fill="#2563eb" className={`transition-all duration-200 ${isActive ? 'opacity-100 scale-150' : 'opacity-60'}`} />
-                                                <circle cx={point.x} cy={point.yAi} r={isActive ? 2 : 1} fill="#f97316" className={`transition-all duration-200 ${isActive ? 'opacity-100 scale-150' : 'opacity-80'}`} />
-                                                <rect x={point.x - (50 / (points.length - 1))} y="0" width={100 / (points.length - 1)} height="100" fill="transparent" className="cursor-crosshair" onMouseEnter={() => setHoveredIndex(index)} />
-                                            </g>
-                                        );
-                                    })}
-                                </svg>
-
-                                {/* Tooltip Dinâmico */}
-                                {hoveredIndex !== null && (
-                                    <div
-                                        className="absolute top-0 transform -translate-x-1/2 bg-gray-900/95 border border-gray-700 p-4 rounded-xl shadow-2xl backdrop-blur-md z-50 min-w-[180px] pointer-events-none transition-all duration-150 ease-out"
-                                        style={{ left: `${points[hoveredIndex].x}%`, top: '10%' }}
-                                    >
-                                        <div className="text-xs text-gray-500 font-mono mb-2 border-b border-gray-800 pb-1">Week {hoveredIndex + 1} Stats</div>
-                                        <div className="flex justify-between items-center mb-1">
-                                            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-orange-500"></div><span className="text-sm text-gray-300">AI Model</span></div>
-                                            <span className="text-orange-400 font-bold">{points[hoveredIndex].data.ai}%</span>
-                                        </div>
-                                        <div className="flex justify-between items-center">
-                                            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-blue-600"></div><span className="text-sm text-gray-300">Human</span></div>
-                                            <span className="text-blue-400 font-bold">{points[hoveredIndex].data.human}%</span>
-                                        </div>
-                                        <div className="mt-3 pt-2 border-t border-gray-800 flex items-center justify-between">
-                                            <span className="text-xs text-gray-500">{t.graphTooltipDiff}</span>
-                                            <span className="text-xs font-mono text-green-400 bg-green-900/20 px-2 py-0.5 rounded">+{(points[hoveredIndex].data.ai - points[hoveredIndex].data.human)}%</span>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* Badge Padrão */}
-                                {hoveredIndex === null && (
-                                    <div className="absolute top-[10%] right-[5%] bg-gray-900/90 border border-orange-500/30 p-3 rounded-lg backdrop-blur-md shadow-xl animate-fade-in">
-                                        <div className="text-xs text-gray-400">{t.graphROI}</div>
-                                        <div className="text-xl font-bold text-orange-500">+24.8%</div>
-                                        <div className="text-[10px] text-green-400 flex items-center gap-1">
-                                            <TrendingUp className="w-3 h-3" /> {t.graphHigh}
-                                        </div>
-                                    </div>
-                                )}
+                            {/* Chart.js Canvas */}
+                            <div className="w-full h-full">
+                                <PerformanceChart chartData={chartData} t={t} />
                             </div>
                         </div>
                     </section>
