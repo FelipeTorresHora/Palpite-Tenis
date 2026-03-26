@@ -2,14 +2,15 @@ import requests
 import datetime
 from django.utils import timezone
 from django.conf import settings
-from .models import Match, Player
+from .models import Match
+from apps.players.models import Player
 
 class FlashscoreService:
     BASE_URL = "https://flashscore4.p.rapidapi.com/api/flashscore/v1/match/list/2"
     
     # Header configurado conforme solicitado
     HEADERS = {
-        "x-rapidapi-key": "743d67516fmsh1c6f10058aec683p1ae6a3jsna3a372a01620",
+        "x-rapidapi-key": settings.RAPIDAPI_KEY,
         "x-rapidapi-host": "flashscore4.p.rapidapi.com"
     }
 
@@ -17,6 +18,8 @@ class FlashscoreService:
         """
         Busca partidas para uma data específica (YYYY-MM-DD).
         """
+        if not settings.RAPIDAPI_KEY:
+            raise ValueError("RAPIDAPI_KEY não configurada. Defina no .env.")
         url = f"{self.BASE_URL}/{date_str}"
         response = requests.get(url, headers=self.HEADERS)
         response.raise_for_status()
@@ -123,3 +126,69 @@ class FlashscoreService:
             }
         )
         return player
+
+    def update_results(self, date_str):
+        """
+        Atualiza resultados de partidas para uma data específica.
+        """
+        data = self.get_matches(date_str)
+        updated_count = 0
+
+        for tournament_data in data:
+            tournament_name = tournament_data.get('name')
+            matches = tournament_data.get('matches', [])
+            if not isinstance(matches, list):
+                continue
+
+            for match_data in matches:
+                updated = self._update_single_result(match_data, tournament_name)
+                if updated:
+                    updated_count += 1
+
+        return updated_count
+
+    def _update_single_result(self, match_data, tournament_name):
+        """
+        Atualiza resultado de uma única partida já existente.
+        """
+        timestamp = match_data.get('timestamp')
+        if timestamp:
+            scheduled_date = datetime.datetime.fromtimestamp(timestamp, tz=datetime.timezone.utc)
+        else:
+            return False
+
+        home_team_data = match_data.get('home_team', {})
+        away_team_data = match_data.get('away_team', {})
+
+        player1 = self._get_or_create_player(home_team_data)
+        player2 = self._get_or_create_player(away_team_data)
+
+        if not player1 or not player2:
+            return False
+
+        match = Match.objects.filter(
+            player_1=player1,
+            player_2=player2,
+            scheduled_date__date=scheduled_date.date()
+        ).first()
+
+        if not match or match.status == Match.Status.COMPLETED:
+            return False
+
+        home_score = home_team_data.get('score')
+        away_score = away_team_data.get('score')
+
+        if home_score is None or away_score is None:
+            return False
+
+        try:
+            home_score_int = int(home_score)
+            away_score_int = int(away_score)
+        except (TypeError, ValueError):
+            return False
+
+        winner = player1 if home_score_int > away_score_int else player2
+        score_str = f"{home_score_int}-{away_score_int}"
+
+        match.set_result(winner, score_str)
+        return True
