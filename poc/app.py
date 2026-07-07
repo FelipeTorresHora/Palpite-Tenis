@@ -11,7 +11,7 @@ except ImportError:  # pragma: no cover - handled in UI
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MODEL_PATH = REPO_ROOT / "best_final_xgb_model.json"
+MODEL_PATH = REPO_ROOT / "models" / "2best_xgb_model.json"
 FEATURES_PATH = REPO_ROOT / "data" / "bk" / "1finalDatasetWithQualifiersWith2025.csv"
 MATCHES_PATH = REPO_ROOT / "data" / "bk" / "atp_matches_2025.csv"
 RESULT_COL = "RESULT"

@@ -1,11 +1,11 @@
-"""
-Serviço de predição usando o modelo XGBoost treinado.
-"""
-import json
+import logging
+import os
 import numpy as np
 from pathlib import Path
 from functools import lru_cache
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 try:
     import xgboost as xgb
@@ -14,11 +14,20 @@ except ImportError:
     xgb = None
     XGB_AVAILABLE = False
 
+try:
+    from ml.poc_features import get_poc_feature_builder
+    POC_AVAILABLE = True
+except Exception:
+    get_poc_feature_builder = None
+    POC_AVAILABLE = False
+
 
 class TennisPredictor:
     """Classe para carregar e usar o modelo de predição."""
-    
-    MODEL_PATH = Path(settings.BASE_DIR) / 'best_final_xgb_model.json'
+
+    MODEL_PATH = Path(
+        os.environ.get("MODEL_DIR", str(settings.BASE_DIR))
+    ) / 'best_final_xgb_model.json'
     
     # Features esperadas pelo modelo (baseado no dataset existente)
     # Estas são as principais features de diferença entre jogadores
@@ -54,61 +63,40 @@ class TennisPredictor:
             self._model.load_model(str(self.MODEL_PATH))
         return self._model
     
-    def extract_features(self, player_1, player_2, best_of=3):
-        """
-        Extrai features de diferença entre dois jogadores.
-        
-        Args:
-            player_1: Instância de Player
-            player_2: Instância de Player
-            best_of: Best of 3 ou 5 sets
-        
-        Returns:
-            dict: Features para o modelo
-        """
-        features = {
-            'AGE_DIFF': (player_1.age or 25) - (player_2.age or 25),
-            'ATP_RANK_DIFF': (player_1.current_atp_rank or 100) - (player_2.current_atp_rank or 100),
-            'BEST_OF': best_of,
-            'ELO_DIFF': (player_1.current_elo or 1500) - (player_2.current_elo or 1500),
-            'HEIGHT_DIFF': (player_1.height_cm or 180) - (player_2.height_cm or 180),
-            'WIN_LAST_10_DIFF': (player_1.win_rate_last_10 - player_2.win_rate_last_10) * 100,
-            'WIN_LAST_25_DIFF': 0,  # Placeholder - pode ser expandido
-            'WIN_LAST_50_DIFF': 0,  # Placeholder - pode ser expandido
-            'P_ACE_LAST_10_DIFF': (player_1.avg_aces_last_10 - player_2.avg_aces_last_10) * 100,
-            'P_1ST_WON_LAST_10_DIFF': (player_1.avg_first_serve_pct - player_2.avg_first_serve_pct) * 100,
-            'P_BP_SAVED_LAST_10_DIFF': (player_1.avg_break_points_saved - player_2.avg_break_points_saved) * 100,
-            'H2H_DIFF': 0,  # Head-to-head (pode ser calculado se houver histórico)
-        }
-        return features
-    
-    def predict(self, player_1, player_2, best_of=3):
+    def predict(self, player_1, player_2, best_of=3, surface=None):
         """
         Faz predição para uma partida.
-        
-        Args:
-            player_1: Instância de Player
-            player_2: Instância de Player
-            best_of: Best of 3 ou 5 sets
-        
-        Returns:
-            dict: {
-                'winner': Player,
-                'probability_player_1': float,
-                'probability_player_2': float,
-                'features': dict
-            }
         """
-        features = self.extract_features(player_1, player_2, best_of)
-        
+        if not POC_AVAILABLE:
+            raise RuntimeError("POC_AVAILABLE is false. Nao foi possivel carregar poc_features.py.")
+            
+        builder = get_poc_feature_builder()
+        # O construtor do poc_features agora sempre retorna um tuple válido e nunca "None".
+        features, feature_names = builder.build_features(
+            player_1.name, player_2.name, best_of, surface
+        )
+
+        # Sobrescreve com os dados atualizados das instâncias no banco de dados, caso existam.
+        # Assim garantimos que novatos tenham no minimo o modelo pautado no Rank (ATP/WTA), Idade e ELO atual.
+        if player_1.age and player_2.age:
+            features['AGE_DIFF'] = float(player_1.age - player_2.age)
+        if player_1.current_atp_rank and player_2.current_atp_rank:
+            features['ATP_RANK_DIFF'] = float(player_1.current_atp_rank - player_2.current_atp_rank)
+        if player_1.height_cm and player_2.height_cm:
+            features['HEIGHT_DIFF'] = float(player_1.height_cm - player_2.height_cm)
+            
+        # Para jogadores novatos na base, ELO pode ser um bom baseline se ambos tiverem
+        if player_1.current_elo and player_2.current_elo:
+            features['ELO_DIFF'] = float(player_1.current_elo - player_2.current_elo)
+
         # Criar array de features na ordem correta
-        feature_values = [features.get(f, 0) for f in self.FEATURE_NAMES]
+        feature_values = [features.get(f, 0) for f in feature_names]
         X = np.array([feature_values])
         
         # Fazer predição
-        dmatrix = xgb.DMatrix(X, feature_names=self.FEATURE_NAMES)
+        dmatrix = xgb.DMatrix(X, feature_names=feature_names)
         prob_player_1 = float(self.model.predict(dmatrix)[0])
-        prob_player_2 = 1 - prob_player_1
+        prob_player_2 = 1.0 - prob_player_1
         
         # Determinar vencedor previsto
         predicted_winner = player_1 if prob_player_1 > 0.5 else player_2
@@ -120,11 +108,11 @@ class TennisPredictor:
             'features': features
         }
     
-    def predict_proba(self, player_1, player_2, best_of=3):
+    def predict_proba(self, player_1, player_2, best_of=3, surface=None):
         """
         Retorna apenas as probabilidades (útil para APIs).
         """
-        result = self.predict(player_1, player_2, best_of)
+        result = self.predict(player_1, player_2, best_of, surface)
         return {
             'player_1_name': player_1.name,
             'player_1_probability': result['probability_player_1'],
@@ -158,7 +146,7 @@ def make_prediction(match):
         return match.ml_prediction
     
     predictor = get_predictor()
-    result = predictor.predict(match.player_1, match.player_2, match.best_of)
+    result = predictor.predict(match.player_1, match.player_2, match.best_of, match.surface)
     
     prediction = MLPrediction.objects.create(
         match=match,
