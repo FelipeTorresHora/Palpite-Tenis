@@ -4,6 +4,8 @@ venv/
 .claude/
 .codex/
 .mcp.json
+CLAUDE.md
+**/CLAUDE.md
 docs/*
 !docs/daily-telegram-pipeline-design.md
 !docs/daily-telegram-pipeline-tickets.md
