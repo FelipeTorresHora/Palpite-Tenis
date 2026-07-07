@@ -1,0 +1,304 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Torneios ATP — Tennis Predictor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            dark: '#1a1a2e',
+            card: '#16213e',
+            border: 'rgba(255,255,255,0.08)',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { background: #1a1a2e; color: #e0e0e0; font-family: system-ui, sans-serif; }
+    .glass {
+      background: rgba(22, 33, 62, 0.85);
+      border: 1px solid rgba(255,255,255,0.08);
+      backdrop-filter: blur(8px);
+      border-radius: 14px;
+    }
+    .gradient-text {
+      background: linear-gradient(135deg, #f97316, #fb923c);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .btn-orange {
+      background: linear-gradient(135deg, #f97316, #fb923c);
+      border: none;
+      border-radius: 8px;
+      color: white;
+      font-weight: 600;
+      padding: 6px 16px;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    .btn-orange:hover { opacity: 0.85; }
+    .match-row { border-top: 1px solid rgba(255,255,255,0.05); }
+    .match-row:hover { background: rgba(255,255,255,0.03); }
+    .badge-correct {
+      background: rgba(34,197,94,0.15);
+      color: #4ade80;
+      border: 1px solid rgba(34,197,94,0.3);
+    }
+    .badge-wrong {
+      background: rgba(239,68,68,0.15);
+      color: #f87171;
+      border: 1px solid rgba(239,68,68,0.3);
+    }
+    .badge-pending {
+      background: rgba(156,163,175,0.1);
+      color: #9ca3af;
+      border: 1px solid rgba(156,163,175,0.2);
+    }
+  </style>
+</head>
+<body>
+
+<!-- Navbar -->
+<nav style="background:#16213e; border-bottom:1px solid rgba(255,255,255,0.08);" class="px-6 py-3 flex items-center justify-between">
+  <a href="{{ django_context.homeUrl }}" class="text-white font-bold text-xl">🎾 Tennis Predictor</a>
+  <div class="flex items-center gap-6 text-sm">
+    <a href="{{ django_context.homeUrl }}" class="text-gray-400 hover:text-white transition">Dashboard</a>
+    <a href="{{ django_context.matchesUrl }}" class="text-gray-400 hover:text-white transition">Partidas</a>
+    <a href="{{ django_context.tournamentsUrl }}" class="text-white font-semibold">Torneios</a>
+    {% if django_context.isAuthenticated %}
+    <span class="text-gray-400">{{ django_context.username }}</span>
+    <form action="{{ django_context.logoutUrl }}" method="post" class="inline">
+      {% csrf_token %}
+      <button type="submit" class="text-gray-400 hover:text-white transition">Sair</button>
+    </form>
+    {% endif %}
+  </div>
+</nav>
+
+<div id="root"></div>
+
+<!-- React + Babel -->
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState } = React;
+
+const TOURNAMENT_DATA = {{ tournament_data|safe }};
+{% verbatim %}
+
+function ProfitBadge({ profit }) {
+  if (profit === null || profit === undefined) return <span className="badge-pending text-xs px-2 py-1 rounded-full">—</span>;
+  const isPos = profit >= 0;
+  return (
+    <span className={`text-xs px-2 py-1 rounded-full font-semibold ${isPos ? 'badge-correct' : 'badge-wrong'}`}>
+      {isPos ? '+' : ''}R${profit.toFixed(2)}
+    </span>
+  );
+}
+
+function AccuracyBar({ accuracy }) {
+  if (accuracy === null || accuracy === undefined) return <span className="text-gray-500 text-sm">—</span>;
+  const color = accuracy >= 60 ? '#4ade80' : accuracy >= 45 ? '#facc15' : '#f87171';
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex-1 rounded-full h-2" style={{background:'rgba(255,255,255,0.08)', minWidth:80}}>
+        <div className="h-2 rounded-full transition-all" style={{width:`${Math.min(accuracy,100)}%`, background:color}} />
+      </div>
+      <span className="text-xs font-bold" style={{color}}>{accuracy}%</span>
+    </div>
+  );
+}
+
+function MatchRow({ match }) {
+  const correct = match.ml_correct;
+  let badgeCls = 'badge-pending';
+  let badgeText = 'Sem predição';
+  if (match.ml_winner) {
+    if (correct === true)  { badgeCls = 'badge-correct'; badgeText = '✓ Acertou'; }
+    else if (correct === false) { badgeCls = 'badge-wrong'; badgeText = '✗ Errou'; }
+    else { badgeCls = 'badge-pending'; badgeText = 'Aguardando'; }
+  }
+
+  return (
+    <div className="match-row flex flex-col sm:flex-row sm:items-center justify-between px-4 py-3 gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 min-w-0">
+        <span className="text-gray-500 text-xs shrink-0">{match.date} · {match.round || 'R?'}</span>
+        <span className="font-semibold text-sm truncate">
+          <span className={match.winner === match.player_1 ? 'text-green-400' : ''}>{match.player_1}</span>
+          <span className="text-gray-500 mx-1">vs</span>
+          <span className={match.winner === match.player_2 ? 'text-green-400' : ''}>{match.player_2}</span>
+        </span>
+        {match.score && <span className="text-gray-400 text-xs">{match.score}</span>}
+      </div>
+      <div className="flex items-center gap-3 shrink-0 flex-wrap">
+        {match.ml_winner && (
+          <span className="text-xs text-gray-400">
+            ML: <span className="text-white font-medium">{match.ml_winner}</span>
+          </span>
+        )}
+        <span className={`text-xs px-2 py-1 rounded-full ${badgeCls}`}>{badgeText}</span>
+        {match.odds_p1 && (
+          <span className="text-xs text-gray-500">
+            @{match.winner === match.player_1 ? match.odds_p1?.toFixed(2) : match.odds_p2?.toFixed(2)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TournamentCard({ t }) {
+  const [expanded, setExpanded] = useState(false);
+
+  const profitColor = t.profit > 0 ? 'text-green-400' : t.profit < 0 ? 'text-red-400' : 'text-gray-400';
+
+  return (
+    <div className="glass overflow-hidden">
+      {/* Header */}
+      <div className="p-5">
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div className="min-w-0">
+            <h3 className="font-bold text-base text-white leading-snug truncate">{t.name}</h3>
+            <p className="text-gray-500 text-xs mt-0.5">
+              {t.total} partida{t.total !== 1 ? 's' : ''} finalizada{t.total !== 1 ? 's' : ''}
+            </p>
+          </div>
+          <ProfitBadge profit={t.profit} />
+        </div>
+
+        <div className="space-y-3">
+          {/* Acertividade */}
+          <div>
+            <div className="flex justify-between text-xs text-gray-400 mb-1">
+              <span>Acertividade ML</span>
+              <span>{t.ml_predicted > 0 ? `${t.ml_correct}/${t.ml_predicted}` : '—'}</span>
+            </div>
+            <AccuracyBar accuracy={t.accuracy} />
+          </div>
+
+          {/* Lucro */}
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-gray-400">Lucro/Prejuízo (R$10/aposta)</span>
+            <span className={`font-bold ${profitColor}`}>
+              {t.ml_predicted > 0
+                ? `${t.profit >= 0 ? '+' : ''}R$${t.profit.toFixed(2)}`
+                : '—'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Expandir partidas */}
+      {t.matches.length > 0 && (
+        <>
+          <div style={{borderTop:'1px solid rgba(255,255,255,0.06)'}} className="px-5 py-2">
+            <button
+              onClick={() => setExpanded(e => !e)}
+              className="text-xs text-orange-400 hover:text-orange-300 font-medium transition"
+            >
+              {expanded ? '▲ Ocultar partidas' : `▼ Ver ${t.matches.length} partida${t.matches.length !== 1 ? 's' : ''}`}
+            </button>
+          </div>
+
+          {expanded && (
+            <div style={{borderTop:'1px solid rgba(255,255,255,0.06)'}}>
+              {t.matches.map((m, i) => <MatchRow key={i} match={m} />)}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function App() {
+  const [search, setSearch] = useState('');
+
+  const filtered = TOURNAMENT_DATA.filter(t =>
+    t.name.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const totalMatches = TOURNAMENT_DATA.reduce((a, t) => a + t.total, 0);
+  const totalCorrect = TOURNAMENT_DATA.reduce((a, t) => a + t.ml_correct, 0);
+  const totalPredicted = TOURNAMENT_DATA.reduce((a, t) => a + t.ml_predicted, 0);
+  const totalProfit = TOURNAMENT_DATA.reduce((a, t) => a + t.profit, 0);
+  const overallAccuracy = totalPredicted > 0 ? Math.round(totalCorrect / totalPredicted * 100) : null;
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 py-8">
+      {/* Header */}
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold mb-1">
+          <span className="gradient-text">Torneios ATP</span>
+        </h1>
+        <p className="text-gray-400 text-sm">Acertividade e lucro/prejuízo do ML por torneio</p>
+      </div>
+
+      {/* KPI cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+        <div className="glass p-4 text-center">
+          <div className="text-2xl font-bold text-white">{TOURNAMENT_DATA.length}</div>
+          <div className="text-gray-400 text-xs mt-1">Torneios</div>
+        </div>
+        <div className="glass p-4 text-center">
+          <div className="text-2xl font-bold text-white">{totalMatches}</div>
+          <div className="text-gray-400 text-xs mt-1">Partidas finalizadas</div>
+        </div>
+        <div className="glass p-4 text-center">
+          <div className="text-2xl font-bold" style={{color: overallAccuracy >= 50 ? '#4ade80' : '#f87171'}}>
+            {overallAccuracy !== null ? `${overallAccuracy}%` : '—'}
+          </div>
+          <div className="text-gray-400 text-xs mt-1">Acertividade ML geral</div>
+        </div>
+        <div className="glass p-4 text-center">
+          <div className={`text-2xl font-bold ${totalProfit >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+            {totalPredicted > 0 ? `${totalProfit >= 0 ? '+' : ''}R$${totalProfit.toFixed(2)}` : '—'}
+          </div>
+          <div className="text-gray-400 text-xs mt-1">Lucro/Prejuízo total</div>
+        </div>
+      </div>
+
+      {/* Search */}
+      <div className="mb-6">
+        <input
+          type="text"
+          placeholder="Buscar torneio..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          className="w-full sm:w-80 px-4 py-2 rounded-lg text-sm text-white placeholder-gray-500 outline-none"
+          style={{background:'rgba(255,255,255,0.06)', border:'1px solid rgba(255,255,255,0.1)'}}
+        />
+      </div>
+
+      {/* Tournament grid */}
+      {filtered.length === 0 ? (
+        <div className="text-center text-gray-500 py-20">
+          <div className="text-4xl mb-3">🎾</div>
+          <p>Nenhum torneio encontrado.</p>
+          {TOURNAMENT_DATA.length === 0 && (
+            <p className="text-sm mt-2">Execute <code className="bg-white/5 px-1 rounded">python manage.py import_matches</code> para importar partidas.</p>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.map((t, i) => <TournamentCard key={i} t={t} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+{% endverbatim %}
+</script>
+
+</body>
+</html>

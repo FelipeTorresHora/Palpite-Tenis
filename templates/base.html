@@ -142,7 +142,7 @@
     <!-- Navbar -->
     <nav class="navbar navbar-expand-lg navbar-dark">
         <div class="container">
-            <a class="navbar-brand" href="{% url 'core:dashboard' %}">
+            <a class="navbar-brand" href="{% url 'predictions:dashboard' %}">
                 🎾 Tennis Predictor
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
@@ -151,10 +151,13 @@
             <div class="collapse navbar-collapse" id="navbarNav">
                 <ul class="navbar-nav me-auto">
                     <li class="nav-item">
-                        <a class="nav-link" href="{% url 'core:dashboard' %}">Dashboard</a>
+                        <a class="nav-link" href="{% url 'predictions:dashboard' %}">Dashboard</a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link" href="{% url 'predictions:matches_list' %}">Partidas</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{% url 'predictions:tournaments' %}">Torneios</a>
                     </li>
                 </ul>
                 <ul class="navbar-nav">

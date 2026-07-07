@@ -24,8 +24,7 @@
                     <span class="badge bg-secondary mb-2">{{ match.tournament_name }} - {{ match.round_name }}</span>
                     <h2 class="mb-1">
                         <span class="badge bg-{{ match.surface }}">
-                            {% if match.surface == 'H' %}Hard{% elif match.surface == 'C' %}Clay{% else %}Grass{% endif
-                            %}
+                            {% if match.surface == 'H' %}Hard{% elif match.surface == 'C' %}Clay{% else %}Grass{% endif %}
                         </span>
                         | Melhor de {{ match.best_of }}
                     </h2>

@@ -252,8 +252,8 @@
             );
         };
 
-        // --- MATCH CARD COMPONENT ---
-        const MatchCard = ({ match, userPredictions }) => {
+        // --- MATCH ROW COMPONENT ---
+        const MatchRow = ({ match, userPredictions }) => {
             const isScheduled = match.status === 'SCH';
             const isCompleted = match.status === 'COM';
             const isAuthenticated = window.DJANGO_CONTEXT.isAuthenticated;
@@ -308,147 +308,126 @@
                 }
             };
 
-            // Gerar odds fake para demonstração
-            const getOdds = (playerId) => {
-                const seed = playerId % 100;
-                return (1.4 + (seed % 15) / 10).toFixed(2);
-            };
-
-            const player1Odds = getOdds(match.player_1_id);
-            const player2Odds = getOdds(match.player_2_id);
+            const formatPct = (p) => (p !== null && p !== undefined ? `${(p * 100).toFixed(1)}%` : '--');
+            const formatOdds = (o) => (o !== null && o !== undefined ? Number(o).toFixed(2) : '--');
 
             return (
-                <div className={`bg-[#0F0F0F] border rounded-xl p-5 transition-all group animate-fade-in ${submitted ? 'border-orange-500/50' : 'border-gray-800 hover:border-gray-700'
+                <div className={`bg-[#0F0F0F] border rounded-xl p-4 transition-all group animate-fade-in ${submitted ? 'border-orange-500/50' : 'border-gray-800 hover:border-gray-700'
                     }`}>
-                    {/* Header: Date & Surface */}
-                    <div className="flex justify-between items-center mb-4">
-                        <div className="flex items-center gap-2 text-gray-500 text-sm">
-                            <Calendar className="w-4 h-4" />
-                            <span>{match.scheduled_date}</span>
-                        </div>
-                        <SurfaceBadge surface={match.surface} />
-                    </div>
-
-                    {/* Players - Layout original */}
-                    <div className="mb-4">
-                        <div className="flex items-center justify-center gap-4">
-                            <div className={`text-center flex-1 ${match.winner_id === match.player_1_id ? 'text-green-400' : ''}`}>
-                                <div className="font-bold text-lg">{match.player_1_name}</div>
-                            </div>
-                            <div className="text-gray-600 font-mono text-sm">VS</div>
-                            <div className={`text-center flex-1 ${match.winner_id === match.player_2_id ? 'text-green-400' : ''}`}>
-                                <div className="font-bold text-lg">{match.player_2_name}</div>
-                            </div>
-                        </div>
-                        {match.score && (
-                            <div className="text-center mt-2 text-green-400 font-mono text-sm">
-                                {match.score}
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Tournament */}
-                    {(() => {
-                        // Parse tournament name: "ITF MEN - DOUBLES: M15 Agadir (Morocco)"
-                        // Line 1: "ITF MEN DOUBLES M15" (remove : - , and location)
-                        // Line 2: "Agadir (Morocco)" (location only)
-                        const fullName = match.tournament_name.replace(/, (clay|hard|grass|carpet|indoor)$/i, '');
-
-                        // Extract location (city + country in parentheses)
-                        // Pattern: city name (can include letters, numbers, spaces) + (country)
-                        const locationMatch = fullName.match(/([A-Z][a-zA-Z0-9\s]+)\s*\(([^)]+)\)\s*$/);
-                        let tournamentName = fullName;
-                        let location = '';
-
-                        if (locationMatch) {
-                            location = `${locationMatch[1].trim()} (${locationMatch[2]})`;
-                            // Remove location from tournament name
-                            tournamentName = fullName.replace(locationMatch[0], '').trim();
-                        }
-
-                        // Clean tournament name: remove : - , and extra spaces
-                        tournamentName = tournamentName
-                            .replace(/[\:\-\,]/g, ' ')
-                            .replace(/\s+/g, ' ')
-                            .trim();
-
-                        return (
-                            <div className="mb-4 pb-4 border-b border-gray-800 space-y-1">
-                                <div className="flex items-center gap-2 text-gray-400 text-sm">
-                                    <Trophy className="w-4 h-4 text-orange-500 flex-shrink-0" />
-                                    <span className="truncate">{tournamentName}</span>
+                    <div className="flex flex-col lg:flex-row gap-4">
+                        {/* Meta */}
+                        <div className="lg:w-2/6 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2 text-gray-500 text-sm">
+                                    <Calendar className="w-4 h-4" />
+                                    <span>{match.scheduled_date}</span>
                                 </div>
-                                {location && (
-                                    <div className="flex items-center gap-2 text-gray-400 text-sm">
-                                        <MapPin className="w-4 h-4 text-orange-500 flex-shrink-0" />
-                                        <span>{location}</span>
-                                    </div>
-                                )}
+                                <div className="flex items-center gap-2">
+                                    <SurfaceBadge surface={match.surface} />
+                                    <StatusBadge status={match.status} />
+                                </div>
                             </div>
-                        );
-                    })()}
 
-                    {/* Betting Buttons - 1 / 2 */}
-                    {isScheduled ? (
-                        <div className="space-y-3">
-                            {isAuthenticated ? (
-                                <>
-                                    <div className="grid grid-cols-2 gap-3">
-                                        {/* Button 1 */}
-                                        <button
-                                            onClick={() => handleSelectWinner(match.player_1_id)}
-                                            disabled={isSubmitting}
-                                            className={`flex items-center justify-center gap-3 py-3 px-4 rounded-xl border transition-all duration-200 ${selectedWinner === match.player_1_id
-                                                ? 'bg-orange-500 border-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.4)]'
-                                                : 'bg-white/5 border-white/10 text-white hover:bg-white/10 hover:border-white/20'
-                                                }`}
-                                        >
-                                            <span className="font-bold text-lg">1</span>
-                                            <span className={`text-sm font-mono ${selectedWinner === match.player_1_id ? 'text-orange-100' : 'text-orange-500'
-                                                }`}>
-                                                {player1Odds}
-                                            </span>
-                                        </button>
+                            {(() => {
+                                const fullName = match.tournament_name.replace(/, (clay|hard|grass|carpet|indoor)$/i, '');
+                                const locationMatch = fullName.match(/([A-Z][a-zA-Z0-9\s]+)\s*\(([^)]+)\)\s*$/);
+                                let tournamentName = fullName;
+                                let location = '';
 
-                                        {/* Button 2 */}
-                                        <button
-                                            onClick={() => handleSelectWinner(match.player_2_id)}
-                                            disabled={isSubmitting}
-                                            className={`flex items-center justify-center gap-3 py-3 px-4 rounded-xl border transition-all duration-200 ${selectedWinner === match.player_2_id
-                                                ? 'bg-orange-500 border-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.4)]'
-                                                : 'bg-white/5 border-white/10 text-white hover:bg-white/10 hover:border-white/20'
-                                                }`}
-                                        >
-                                            <span className="font-bold text-lg">2</span>
-                                            <span className={`text-sm font-mono ${selectedWinner === match.player_2_id ? 'text-orange-100' : 'text-orange-500'
-                                                }`}>
-                                                {player2Odds}
-                                            </span>
-                                        </button>
-                                    </div>
+                                if (locationMatch) {
+                                    location = `${locationMatch[1].trim()} (${locationMatch[2]})`;
+                                    tournamentName = fullName.replace(locationMatch[0], '').trim();
+                                }
 
-                                    {/* Confirmation feedback */}
-                                    {submitted && selectedWinner && (
-                                        <div className="flex items-center justify-center gap-2 text-xs text-green-400 animate-fade-in">
-                                            <span>✓</span>
-                                            <span>Palpite registrado!</span>
+                                tournamentName = tournamentName
+                                    .replace(/[\:\-\,]/g, ' ')
+                                    .replace(/\s+/g, ' ')
+                                    .trim();
+
+                                return (
+                                    <div className="space-y-1">
+                                        <div className="flex items-center gap-2 text-gray-400 text-sm">
+                                            <Trophy className="w-4 h-4 text-orange-500 flex-shrink-0" />
+                                            <span className="truncate">{tournamentName}</span>
                                         </div>
-                                    )}
-                                </>
-                            ) : (
+                                        {location && (
+                                            <div className="flex items-center gap-2 text-gray-400 text-sm">
+                                                <MapPin className="w-4 h-4 text-orange-500 flex-shrink-0" />
+                                                <span>{location}</span>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })()}
+
+                            {match.score && (
+                                <div className="text-sm text-green-400 font-mono">
+                                    Placar: {match.score}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Players list */}
+                        <div className="flex-1 space-y-3">
+                            {[{
+                                id: match.player_1_id,
+                                name: match.player_1_name,
+                                prob: match.ml_prob_player_1,
+                                odds: match.ml_odds_player_1,
+                                value: match.ml_value_player_1,
+                                isWinner: match.winner_id === match.player_1_id
+                            }, {
+                                id: match.player_2_id,
+                                name: match.player_2_name,
+                                prob: match.ml_prob_player_2,
+                                odds: match.ml_odds_player_2,
+                                value: match.ml_value_player_2,
+                                isWinner: match.winner_id === match.player_2_id
+                            }].map(player => (
+                                <div key={player.id} className={`flex items-center justify-between gap-3 border border-white/5 rounded-lg p-3 ${player.isWinner ? 'bg-green-500/10' : 'bg-white/5'}`}>
+                                    <div>
+                                        <div className={`font-semibold ${player.isWinner ? 'text-green-400' : 'text-white'}`}>{player.name}</div>
+                                        <div className="text-xs text-gray-400">
+                                            Prob: {formatPct(player.prob)} · Odds: {formatOdds(player.odds)}
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <span className={`px-2 py-0.5 rounded text-xs font-medium ${player.value ? 'bg-green-500/20 text-green-400' : 'bg-gray-700/30 text-gray-400'}`}>
+                                            {player.value ? 'Vale a pena' : 'Sem valor'}
+                                        </span>
+                                        {isScheduled && isAuthenticated && (
+                                            <button
+                                                onClick={() => handleSelectWinner(player.id)}
+                                                disabled={isSubmitting}
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${selectedWinner === player.id
+                                                    ? 'bg-orange-500 text-white'
+                                                    : 'bg-white/10 text-gray-200 hover:bg-white/20'
+                                                    }`}
+                                            >
+                                                Apostar
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+
+                            {submitted && selectedWinner && (
+                                <div className="flex items-center gap-2 text-xs text-green-400 animate-fade-in">
+                                    <span>✓</span>
+                                    <span>Palpite registrado!</span>
+                                </div>
+                            )}
+
+                            {!isAuthenticated && isScheduled && (
                                 <a
                                     href={window.DJANGO_CONTEXT.homeUrl}
-                                    className="block w-full bg-gray-800 hover:bg-gray-700 text-gray-300 text-center py-3 rounded-lg font-medium transition-all"
+                                    className="inline-block mt-1 text-xs text-gray-400 hover:text-white"
                                 >
-                                    Login para Palpitar
+                                    Login para palpitar
                                 </a>
                             )}
                         </div>
-                    ) : (
-                        <div className="text-center text-gray-600 py-2 text-sm">
-                            Partida encerrada
-                        </div>
-                    )}
+                    </div>
                 </div>
             );
         };
@@ -703,12 +682,12 @@
                             userPredictions={userPredictions}
                         />
 
-                        {/* Match Grid */}
+                        {/* Match List */}
                         {filteredMatches.length > 0 ? (
                             <>
-                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                <div className="space-y-4">
                                     {filteredMatches.map(match => (
-                                        <MatchCard key={match.id} match={match} userPredictions={userPredictions} />
+                                        <MatchRow key={match.id} match={match} userPredictions={userPredictions} />
                                     ))}
                                 </div>
 
