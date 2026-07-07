@@ -1,1 +1,2 @@
-data/1finalDatasetWithQualifiersWith2025.csv filter=lfs diff=lfs merge=lfs -text
+data/*.csv filter=lfs diff=lfs merge=lfs -text
+data/bk/*.csv filter=lfs diff=lfs merge=lfs -text

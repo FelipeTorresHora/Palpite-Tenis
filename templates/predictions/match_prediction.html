@@ -8,7 +8,7 @@
         <div class="col-12">
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{% url 'core:dashboard' %}">Dashboard</a></li>
+                    <li class="breadcrumb-item"><a href="{% url 'predictions:dashboard' %}">Dashboard</a></li>
                     <li class="breadcrumb-item"><a href="{% url 'predictions:matches_list' %}">Partidas</a></li>
                     <li class="breadcrumb-item active">Palpite</li>
                 </ol>
@@ -24,8 +24,7 @@
                     <span class="badge bg-secondary mb-2">{{ match.tournament_name }} - {{ match.round_name }}</span>
                     <h2 class="mb-1">
                         <span class="badge bg-{{ match.surface }}">
-                            {% if match.surface == 'H' %}Hard{% elif match.surface == 'C' %}Clay{% else %}Grass{% endif
-                            %}
+                            {% if match.surface == 'H' %}Hard{% elif match.surface == 'C' %}Clay{% else %}Grass{% endif %}
                         </span>
                         | Melhor de {{ match.best_of }}
                     </h2>
