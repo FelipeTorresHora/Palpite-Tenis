@@ -1,12 +1,16 @@
 from django.core.management.base import BaseCommand
-from django.utils import timezone
 import datetime
 
-from apps.matches.services import FlashscoreService
+from django.utils import timezone
+
+from apps.matches.services import OddsAPIService
 
 
 class Command(BaseCommand):
-    help = 'Atualiza resultados das partidas (status, vencedor e placar)'
+    help = (
+        "Atualiza resultados das partidas via OddsAPI. "
+        "Limitacao: no plano gratuito, datas historicas podem retornar apenas partidas finalizadas hoje."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -21,16 +25,19 @@ class Command(BaseCommand):
             date_str = timezone.now().strftime('%Y-%m-%d')
 
         try:
-            datetime.datetime.strptime(date_str, '%Y-%m-%d')
+            report_date = datetime.date.fromisoformat(date_str)
         except ValueError:
             self.stdout.write(self.style.ERROR(f"Data inválida: {date_str}. Use o formato YYYY-MM-DD"))
             return
 
-        self.stdout.write(f"Atualizando resultados para a data: {date_str}")
+        self.stdout.write(f"Atualizando resultados via OddsAPI para a data: {report_date:%Y-%m-%d}")
 
-        service = FlashscoreService()
         try:
-            count = service.update_results(date_str)
-            self.stdout.write(self.style.SUCCESS(f"Sucesso! {count} partidas atualizadas."))
+            imported, updated = OddsAPIService().import_results_for_date(report_date)
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Sucesso! importadas={imported}, atualizadas={updated}."
+                )
+            )
         except Exception as e:
             self.stdout.write(self.style.ERROR(f"Erro ao atualizar resultados: {str(e)}"))
