@@ -54,7 +54,7 @@ def match_prediction_view(request, match_id):
     # Verificar se a partida ainda está aberta para palpites
     if match.status != Match.Status.SCHEDULED:
         messages.warning(request, 'Esta partida não está mais aberta para palpites.')
-        return redirect('core:dashboard')
+        return redirect('predictions:dashboard')
     
     # Verificar se já existe palpite do usuário
     existing_prediction = UserPrediction.objects.filter(
