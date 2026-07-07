@@ -14,14 +14,22 @@ class BaseCrawler():
         while True:
             page_to_process = await self.queue.get()
 
-            if page_to_process is None: # sinal de parada
-                await self.result_queue.put(None)
+            try:
+                if page_to_process is None: # sinal de parada
+                    await self.result_queue.put(None)
+                    break
+
+                try:
+                    processed_data = await asyncio.wait_for(
+                        self.process_task(page_to_process),
+                        timeout=60
+                    )
+                except Exception as exc:
+                    processed_data = {
+                        "url": page_to_process,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
+
+                await self.result_queue.put(processed_data)
+            finally:
                 self.queue.task_done()
-                break
-
-            processed_data = await asyncio.wait_for(
-                self.process_task(page_to_process),
-                timeout=60
-            )
-
-            await self.result_queue.put(processed_data)
