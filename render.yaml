@@ -1,0 +1,196 @@
+services:
+  - type: web
+    name: palpite-tenis
+    runtime: python
+    buildCommand: "./build.sh"
+    startCommand: "gunicorn config.wsgi:application --workers 2 --timeout 120"
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "false"
+      - key: ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: palpite-tenis-db
+          property: connectionString
+      - key: ODDSAPI_KEY
+        sync: false
+      - key: VALUE_BET_THRESHOLD
+        value: "0.55"
+      - key: SIMULATION_STAKE
+        value: "10"
+      - key: HIGH_CONFIDENCE_THRESHOLD
+        value: "0.65"
+      - key: VALUE_BET_EDGE_THRESHOLD
+        value: "0.05"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+
+  - type: cron
+    name: import-matches-daily
+    runtime: python
+    schedule: "0 10 * * *"
+    buildCommand: "./build.sh"
+    startCommand: "python manage.py import_matches"
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: palpite-tenis-db
+          property: connectionString
+      - key: ODDSAPI_KEY
+        sync: false
+
+  # Render cron schedules are UTC. America/Sao_Paulo (BRT) is UTC-3:
+  # 08:00 UTC = 05:00 BRT, 08:30 UTC = 05:30 BRT, 09:00 UTC = 06:00 BRT,
+  # 23:30 UTC = 20:30 BRT, and 04:00 UTC = 01:00 BRT on the local calendar.
+  - type: cron
+    name: telegram-preview-retry-1
+    runtime: python
+    schedule: "0 8 * * *"
+    buildCommand: "./build.sh"
+    startCommand: "python manage.py send_daily_preview --attempt 1"
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: palpite-tenis-db
+          property: connectionString
+      - key: ODDSAPI_KEY
+        sync: false
+      - key: HIGH_CONFIDENCE_THRESHOLD
+        value: "0.65"
+      - key: VALUE_BET_EDGE_THRESHOLD
+        value: "0.05"
+      - key: SIMULATION_STAKE
+        value: "10"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+
+  - type: cron
+    name: telegram-preview-retry-2
+    runtime: python
+    schedule: "30 8 * * *"
+    buildCommand: "./build.sh"
+    startCommand: "python manage.py send_daily_preview --attempt 2"
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: palpite-tenis-db
+          property: connectionString
+      - key: ODDSAPI_KEY
+        sync: false
+      - key: HIGH_CONFIDENCE_THRESHOLD
+        value: "0.65"
+      - key: VALUE_BET_EDGE_THRESHOLD
+        value: "0.05"
+      - key: SIMULATION_STAKE
+        value: "10"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+
+  - type: cron
+    name: telegram-preview-final
+    runtime: python
+    schedule: "0 9 * * *"
+    buildCommand: "./build.sh"
+    startCommand: "python manage.py send_daily_preview --attempt 3 --final-attempt"
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: palpite-tenis-db
+          property: connectionString
+      - key: ODDSAPI_KEY
+        sync: false
+      - key: HIGH_CONFIDENCE_THRESHOLD
+        value: "0.65"
+      - key: VALUE_BET_EDGE_THRESHOLD
+        value: "0.05"
+      - key: SIMULATION_STAKE
+        value: "10"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+
+  - type: cron
+    name: telegram-daily-closing
+    runtime: python
+    schedule: "30 23 * * *"
+    buildCommand: "./build.sh"
+    startCommand: "python manage.py send_daily_closing"
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: palpite-tenis-db
+          property: connectionString
+      - key: ODDSAPI_KEY
+        sync: false
+      - key: HIGH_CONFIDENCE_THRESHOLD
+        value: "0.65"
+      - key: VALUE_BET_EDGE_THRESHOLD
+        value: "0.05"
+      - key: SIMULATION_STAKE
+        value: "10"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+
+  - type: cron
+    name: telegram-silent-reconciliation
+    runtime: python
+    schedule: "0 4 * * *"
+    buildCommand: "./build.sh"
+    startCommand: "python manage.py reconcile_daily_results"
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: palpite-tenis-db
+          property: connectionString
+      - key: ODDSAPI_KEY
+        sync: false
+      - key: HIGH_CONFIDENCE_THRESHOLD
+        value: "0.65"
+      - key: VALUE_BET_EDGE_THRESHOLD
+        value: "0.05"
+      - key: SIMULATION_STAKE
+        value: "10"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+
+databases:
+  - name: palpite-tenis-db
+    plan: free
