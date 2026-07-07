@@ -1,8 +1,12 @@
+import json
+import logging
+
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import JsonResponse
 from django.utils import timezone
+from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
 from django.urls import reverse
@@ -10,8 +14,34 @@ from django.conf import settings
 from django.middleware.csrf import get_token
 
 from apps.matches.models import Match
+from apps.matches.services import OddsAPIService
 from apps.predictions.models import UserPrediction, MLPrediction
-from ml.predictor import get_predictor, make_prediction
+
+logger = logging.getLogger(__name__)
+
+
+def ensure_upcoming_matches(days_ahead=3):
+    """
+    Garante que existam partidas futuras no banco. Se não houver, busca na API.
+    """
+    today = timezone.localdate()
+    has_upcoming = Match.objects.filter(
+        scheduled_date__date__gte=today,
+        status=Match.Status.SCHEDULED
+    ).exists()
+
+    if has_upcoming:
+        return
+
+    if not settings.ODDSAPI_KEY:
+        return
+
+    try:
+        service = OddsAPIService()
+        service.import_today_matches()
+    except Exception:
+        logger.exception("Falha ao importar partidas em ensure_upcoming_matches")
+        return
 
 
 @login_required
@@ -31,18 +61,14 @@ def match_prediction_view(request, match_id):
         user=request.user, match=match
     ).first()
     
-    # Gerar predição ML se ainda não existir
     ml_prediction = getattr(match, 'ml_prediction', None)
-    if not ml_prediction:
-        try:
-            ml_prediction = make_prediction(match)
-        except Exception as e:
-            messages.error(request, f'Erro ao gerar predição ML: {str(e)}')
-            ml_prediction = None
     
     if request.method == 'POST':
         winner_id = request.POST.get('winner_id')
-        confidence = float(request.POST.get('confidence', 0.5))
+        try:
+            confidence = min(max(float(request.POST.get('confidence', 0.5)), 0.5), 1.0)
+        except (TypeError, ValueError):
+            confidence = 0.5
         
         # Validar jogador
         if winner_id not in [str(match.player_1.id), str(match.player_2.id)]:
@@ -76,7 +102,7 @@ def dashboard_view(request):
     """
     Dashboard com gráfico comparativo Usuário vs ML.
     """
-    import json
+    ensure_upcoming_matches(days_ahead=3)
     
     user = request.user if request.user.is_authenticated else None
     
@@ -123,8 +149,6 @@ def get_cumulative_performance_data(user=None):
     """
     Calcula dados de performance cumulativa para o gráfico.
     """
-    import json
-    
     # Performance ML
     ml_predictions = MLPrediction.objects.filter(
         is_correct__isnull=False
@@ -212,13 +236,12 @@ def matches_list_view(request):
     """
     Lista de partidas para fazer palpites com paginação.
     """
-    import json
-    from django.core.paginator import Paginator
+    ensure_upcoming_matches(days_ahead=3)
     
     status_filter = request.GET.get('status', 'all')
     page_number = request.GET.get('page', 1)
     
-    matches = Match.objects.select_related('player_1', 'player_2', 'winner')
+    matches = Match.objects.select_related('player_1', 'player_2', 'winner', 'ml_prediction')
     
     if status_filter == 'scheduled':
         matches = matches.filter(status=Match.Status.SCHEDULED)
@@ -244,9 +267,35 @@ def matches_list_view(request):
             for pred in existing_predictions
         }
     
+    def prob_to_odds(p):
+        if p is None or p <= 0:
+            return None
+        return round(1 / p, 2)
+
     # Serialize matches to JSON for React frontend
-    matches_data = [
-        {
+    matches_data = []
+    for m in page_obj:
+        ml_prediction = getattr(m, 'ml_prediction', None)
+
+        prob_p1 = ml_prediction.probability_player_1 if ml_prediction else None
+        prob_p2 = ml_prediction.probability_player_2 if ml_prediction else None
+
+        odds_p1 = prob_to_odds(prob_p1)
+        odds_p2 = prob_to_odds(prob_p2)
+
+        # Cálculo avançado de Value Bet (Expected Value) real usando as Odds da casa de aposta
+        if prob_p1 is not None and getattr(m, 'odds_player_1', None) is not None:
+            # Recomenda a aposta quem tiver o retorno EV > 5% garantido que as probabilidades do ML cobram o custo de risco
+            value_p1 = (prob_p1 * m.odds_player_1) > 1.05
+        else:
+            value_p1 = prob_p1 is not None and prob_p1 >= settings.VALUE_BET_THRESHOLD
+
+        if prob_p2 is not None and getattr(m, 'odds_player_2', None) is not None:
+            value_p2 = (prob_p2 * m.odds_player_2) > 1.05
+        else:
+            value_p2 = prob_p2 is not None and prob_p2 >= settings.VALUE_BET_THRESHOLD
+
+        matches_data.append({
             'id': m.id,
             'player_1_id': m.player_1.id,
             'player_1_name': m.player_1.name,
@@ -259,9 +308,15 @@ def matches_list_view(request):
             'status': m.status,
             'score': m.score or '',
             'winner_id': m.winner.id if m.winner else None,
-        }
-        for m in page_obj
-    ]
+            'ml_prob_player_1': prob_p1,
+            'ml_prob_player_2': prob_p2,
+            'ml_odds_player_1': odds_p1,
+            'ml_odds_player_2': odds_p2,
+            'api_odds_player_1': m.odds_player_1,
+            'api_odds_player_2': m.odds_player_2,
+            'ml_value_player_1': value_p1,
+            'ml_value_player_2': value_p2,
+        })
     
     matches_json = json.dumps(matches_data)
     
@@ -297,12 +352,105 @@ def matches_list_view(request):
 
 
 @login_required
+def tournaments_view(request):
+    """
+    Página de estatísticas por torneio: acertividade e lucro/prejuízo do ML.
+    """
+    STAKE = settings.SIMULATION_STAKE
+
+    completed_matches = (
+        Match.objects.filter(status=Match.Status.COMPLETED)
+        .select_related("player_1", "player_2", "winner", "ml_prediction")
+        .order_by("tournament_name", "-scheduled_date")
+    )
+
+    # Agrupa por torneio
+    tournaments: dict = {}
+    for match in completed_matches:
+        name = match.tournament_name
+        if name not in tournaments:
+            tournaments[name] = {
+                "name": name,
+                "total": 0,
+                "ml_correct": 0,
+                "ml_predicted": 0,
+                "profit": 0.0,
+                "matches": [],
+            }
+
+        t = tournaments[name]
+        t["total"] += 1
+
+        ml_pred = getattr(match, "ml_prediction", None)
+        is_correct = None
+        ml_winner_name = None
+        if ml_pred:
+            t["ml_predicted"] += 1
+            is_correct = ml_pred.is_correct
+            ml_winner_name = ml_pred.predicted_winner.name if ml_pred.predicted_winner else None
+            if is_correct is True:
+                t["ml_correct"] += 1
+                if ml_pred.predicted_winner == match.player_1:
+                    odds = match.odds_player_1
+                else:
+                    odds = match.odds_player_2
+                if odds:
+                    t["profit"] += STAKE * (odds - 1)
+                else:
+                    t["profit"] += 0  # sem odds, sem lucro computado
+            elif is_correct is False:
+                t["profit"] -= STAKE
+
+        t["matches"].append({
+            "id": match.id,
+            "player_1": match.player_1.name,
+            "player_2": match.player_2.name,
+            "winner": match.winner.name if match.winner else None,
+            "score": match.score or "",
+            "date": match.scheduled_date.strftime("%d/%m/%Y") if match.scheduled_date else "",
+            "round": match.round_name or "",
+            "ml_winner": ml_winner_name,
+            "ml_correct": is_correct,
+            "odds_p1": match.odds_player_1,
+            "odds_p2": match.odds_player_2,
+        })
+
+    tournament_list = []
+    for t in tournaments.values():
+        accuracy = (
+            round(t["ml_correct"] / t["ml_predicted"] * 100, 1)
+            if t["ml_predicted"] > 0
+            else None
+        )
+        tournament_list.append({
+            **t,
+            "accuracy": accuracy,
+            "profit": round(t["profit"], 2),
+        })
+
+    # Ordena: mais partidas primeiro
+    tournament_list.sort(key=lambda x: x["total"], reverse=True)
+
+    context = {
+        "tournament_data": json.dumps(tournament_list, ensure_ascii=False),
+        "django_context": {
+            "isAuthenticated": request.user.is_authenticated,
+            "username": request.user.username if request.user.is_authenticated else "",
+            "logoutUrl": reverse("logout"),
+            "homeUrl": reverse("predictions:dashboard"),
+            "matchesUrl": reverse("predictions:matches_list"),
+            "tournamentsUrl": reverse("predictions:tournaments"),
+            "csrfToken": get_token(request),
+        },
+    }
+    return render(request, "predictions/tournaments_list.html", context)
+
+
+@login_required
 def api_save_prediction(request):
     """
     API endpoint para salvar palpite do usuário via AJAX.
     """
-    import json
-    
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Método não permitido'}, status=405)
     
